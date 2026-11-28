@@ -25,11 +25,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Recommend a release
+      - uses: aquasecurity/setup-trivy@v0.2.6
+        with:
+          version: v0.76.2
+          cache: false
+      - uses: rin2yh/circe/setup@v0.1.1
+      - name: Compare release SBOMs
         id: circe
-        uses: rin2yh/circe@main
+        run: bash .github/scripts/circe-sbom.sh
+      - name: Upload SBOM comparison
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: circe-sbom
+          path: ${{ runner.temp }}/circe-sbom/*.json
       - name: Update recommendation comment
         env:
           GH_TOKEN: ${{ github.token }}

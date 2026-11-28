@@ -11,8 +11,8 @@ trap 'rm -f "$body_file"' EXIT
   else
     printf '**No release recommended.**\n\n'
   fi
-  printf '%s' "$CIRCE_CHANGES" | jq -r --arg repo "$CIRCE_REPOSITORY" '.[] | "- `\(.type)`: [\(.sha[0:7])](https://github.com/\($repo)/commit/\(.sha))"'
-  printf '\nBased on Dependabot commit scopes; this does not evaluate features, fixes, or security impact.\n'
+  printf '%s' "$CIRCE_CHANGES" | jq -r '.[] | "- `\(.type)`: \(.name | @html) (\(.before.version // "absent" | @html) → \(.after.version // "absent" | @html))"'
+  printf '\nBased on Go modules and production pnpm dependencies in CycloneDX SBOMs, compared with the nearest release tag. Go build tools may be included. This does not evaluate features, fixes, or security impact.\n'
 } > "$body_file"
 payload=$(jq -Rs '{body: .}' < "$body_file")
 comment_id=$(gh api --paginate "repos/$CIRCE_REPOSITORY/issues/$CIRCE_PR_NUMBER/comments" \
