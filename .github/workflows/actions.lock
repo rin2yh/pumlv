@@ -17,7 +17,7 @@ workflows:
     '.github/workflows/circe.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
-        - 'aquasecurity/setup-trivy@v0.2.6'
+        - 'aquasecurity/setup-trivy@v0.3.1'
         - 'rin2yh/circe@v0.1.1'
     '.github/workflows/tagpr.yml':
         - 'actions/checkout@v7.0.1'
@@ -83,9 +83,9 @@ dependencies:
         uses:
             - 'actions/cache@9255dc7a253b0ccc959486e2bca901246202afeb'
             - 'actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8'
-    'aquasecurity/setup-trivy@v0.2.6':
-        ref: 'v0.2.6'
-        commit: 'sha1-3fb12ec12f41e471780db15c232d5dd185dcb514'
+    'aquasecurity/setup-trivy@v0.3.1':
+        ref: 'v0.3.1'
+        commit: 'sha1-81e514348e19b6112ce2a7e3ecbafe19c1e1f567'
         owner_id: 12783832
         repo_id: 869952525
         uses:
