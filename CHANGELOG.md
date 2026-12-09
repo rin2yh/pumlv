@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.4.2](https://github.com/rin2yh/pumlv/compare/v0.4.1...v0.4.2) - 2026-12-09
+
+- build(deps): bump aquasecurity/setup-trivy from 0.2.6 to 0.3.1 in the github-actions group by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/252
+- build(deps-dev): bump the npm-dependencies group across 1 directory with 16 updates by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/255
+
 ## [v0.4.1](https://github.com/rin2yh/pumlv/compare/v0.4.0...v0.4.1) - 2026-11-29
 
 - ci: adopt GitHub Actions workflow dependency lockfiles by @rin2yh in https://github.com/rin2yh/pumlv/pull/237
