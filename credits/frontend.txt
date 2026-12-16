@@ -579,7 +579,7 @@ https://github.com/syntax-tree/mdast-util-to-hast#readme
 ----------------------------------------------------------------
 (The MIT License)
 
-Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -1074,7 +1074,7 @@ https://github.com/wooorm/stringify-entities#readme
 ----------------------------------------------------------------
 (The MIT License)
 
-Copyright (c) 2015 Titus Wormer <mailto:tituswormer@gmail.com>
+Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
