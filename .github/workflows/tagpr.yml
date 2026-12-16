@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - main
+    # リリース物に影響しない変更だけの push ではリリース PR を作らない。
+    # 次にコードが変わったときのリリース PR には、これらのコミットも含まれる。
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/**'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:

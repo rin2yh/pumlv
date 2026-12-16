@@ -4,37 +4,9 @@ on:
   push:
     branches:
       - main
-    paths:
-      - 'cmd/**'
-      - 'internal/**'
-      - 'version/**'
-      - 'examples/**'
-      - 'main.go'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - '.golangci.yml'
-      - '.golangci-lint-version'
-      - '.octocov.yml'
-      - '.github/workflows/**'
-      - '.github/actions/setup-frontend/**'
-      - '.github/actions/setup-playwright/**'
+  # paths フィルタは掛けない: ci-gate を required check にしているため、
+  # 対象外の PR でも workflow 自体は起動させ、changes job で後続 job を止める。
   pull_request:
-    paths:
-      - 'cmd/**'
-      - 'internal/**'
-      - 'version/**'
-      - 'examples/**'
-      - 'main.go'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - '.golangci.yml'
-      - '.golangci-lint-version'
-      - '.octocov.yml'
-      - '.github/workflows/**'
-      - '.github/actions/setup-frontend/**'
-      - '.github/actions/setup-playwright/**'
 
 permissions:
   contents: read
@@ -44,9 +16,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            files=$(gh pr diff "$PR_NUMBER" --repo "$REPO" --name-only)
+          elif [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            files=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER" --paginate --jq '.files[].filename')
+          fi
+          pattern='^(cmd/|internal/|version/|examples/|main\.go$|go\.(mod|sum)$|Makefile$|\.golangci\.yml$|\.golangci-lint-version$|\.octocov\.yml$|\.github/workflows/|\.github/actions/setup-(frontend|playwright)/)'
+          if grep -qE "$pattern" <<< "$files"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   check-generated-files:
     name: Check generated files
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -66,6 +73,8 @@ jobs:
 
   backend:
     name: Backend
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -100,6 +109,8 @@ jobs:
 
   frontend:
     name: Frontend
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -122,6 +133,8 @@ jobs:
 
   e2e:
     name: E2E (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -159,6 +172,8 @@ jobs:
 
   e2e-windows:
     name: E2E (Windows)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -198,3 +213,22 @@ jobs:
             internal/frontend/playwright-report/
             internal/frontend/test-results/
           retention-days: 7
+
+  # ルールセットの required check はこの job だけを指定する。
+  # 個別 job を指定すると、skip や matrix 名の変更で merge できなくなるため。
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - changes
+      - check-generated-files
+      - backend
+      - frontend
+      - e2e
+      - e2e-windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any required job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
