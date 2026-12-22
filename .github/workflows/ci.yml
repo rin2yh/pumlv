@@ -212,7 +212,21 @@ jobs:
       - e2e-windows
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
-      - name: Fail if any required job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      # runner を確保できずに終わった job は needs.*.result の failure / cancelled 判定を
+      # すり抜けることがあるため、API が返す各 job の conclusion を確認する。
+      # Check generated files は pull_request 以外では skipped になるのが正常。
+      - name: Require every job to succeed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100")
+          jq -r '.jobs[] | "\(.name): \(.conclusion // .status)"' <<<"$jobs"
+          jq -e --arg event "$GITHUB_EVENT_NAME" '
+            [.jobs[] | select(.name != "CI gate")]
+            | length > 0 and all(.[];
+                .conclusion == "success" or
+                (.conclusion == "skipped" and .name == "Check generated files" and $event != "pull_request"))
+          ' <<<"$jobs"
