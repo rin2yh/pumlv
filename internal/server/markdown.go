@@ -2,12 +2,18 @@ package server
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 
 	"github.com/rin2yh/pumlv/internal/fileformat"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
+)
+
+var (
+	startTagPattern = regexp.MustCompile(`^@start([a-z]+)`)
+	endTagPattern   = regexp.MustCompile(`^@end([a-z]+)$`)
 )
 
 // MarkdownDiagram identifies one fenced diagram by its opening fence line.
@@ -40,14 +46,7 @@ func extractMarkdownDiagrams(data []byte) []MarkdownDiagram {
 			return ast.WalkContinue, nil
 		}
 
-		source := strings.TrimSpace(strings.ReplaceAll(string(block.Lines().Value(data)), "\r\n", "\n"))
-		sourceLines := strings.Split(source, "\n")
-		if !strings.HasPrefix(strings.TrimSpace(sourceLines[0]), "@startuml") {
-			source = "@startuml\n" + source
-		}
-		if strings.TrimSpace(sourceLines[len(sourceLines)-1]) != "@enduml" {
-			source += "\n@enduml"
-		}
+		source := wrapDiagramSource(strings.TrimSpace(strings.ReplaceAll(string(block.Lines().Value(data)), "\r\n", "\n")))
 		// Fenced blocks are visited in document order, including inside lists
 		// and blockquotes. Count each byte at most once, even across skipped blocks.
 		start := block.Info.Segment.Start
@@ -57,6 +56,27 @@ func extractMarkdownDiagrams(data []byte) []MarkdownDiagram {
 		return ast.WalkContinue, nil
 	})
 	return diagrams
+}
+
+// wrapDiagramSource adds whichever boundary tag is missing. The diagram type
+// comes from the tag that is present (for example @startmindmap or @endjson)
+// and defaults to uml, so a non-UML diagram is never nested inside @startuml.
+func wrapDiagramSource(source string) string {
+	lines := strings.Split(source, "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	diagramType := "uml"
+	if match := startTagPattern.FindStringSubmatch(strings.TrimSpace(lines[0])); match != nil {
+		diagramType = match[1]
+	} else {
+		if match := endTagPattern.FindStringSubmatch(last); match != nil {
+			diagramType = match[1]
+		}
+		source = "@start" + diagramType + "\n" + source
+	}
+	if last != "@end"+diagramType {
+		source += "\n@end" + diagramType
+	}
+	return source
 }
 
 // extractDiagramTitle returns a single-line title for the compact tree label.

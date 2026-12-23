@@ -107,3 +107,27 @@ test("selects every Markdown diagram and follows edits, additions, and deletions
     await expect(pumlv.preview).toHaveAttribute("src", /MultiSecond/);
   });
 });
+
+test("previews a non-UML Markdown diagram with its own start and end tags", async ({
+  pumlv,
+  markdownFile,
+  request,
+}) => {
+  await writeFile(
+    markdownFile.path,
+    "~~~plantuml\n@startmindmap\n* MindmapRoot\n** MindmapBranch\n@endmindmap\n~~~\n",
+  );
+  // The initial fixture content is registered first; wait for the rewrite to be served.
+  await expect
+    .poll(async () => {
+      const query = `path=${encodeURIComponent(markdownFile.path)}`;
+      return (await request.get(`/api/file?${query}`)).text();
+    })
+    .toContain("MindmapRoot");
+
+  await pumlv.open();
+  await pumlv.selectFile(markdownFile.name);
+  await expect(pumlv.preview).toHaveAttribute("src", /MindmapBranch/);
+  // PlantUML reports a nested @startuml wrapper as an error image, not a failure.
+  await expect(pumlv.preview).not.toHaveAttribute("src", /Syntax%20Error/);
+});
