@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.4.2](https://github.com/rin2yh/pumlv/compare/v0.4.1...v0.4.2) - 2026-12-23
+
+- build(deps): bump aquasecurity/setup-trivy from 0.2.6 to 0.3.1 in the github-actions group by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/252
+- build(deps-dev): bump the npm-dependencies group across 1 directory with 16 updates by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/255
+- build(deps): bump the npm-dependencies group in /internal/frontend with 12 updates by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/256
+- ci: gate merges on a single CI check and add SECURITY.md by @rin2yh in https://github.com/rin2yh/pumlv/pull/257
+- ci: restore paths filter and drop the changes job by @rin2yh in https://github.com/rin2yh/pumlv/pull/258
+- build(deps): bump the go-dependencies group with 2 updates by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/259
+- build(deps): bump the github-actions group with 2 updates by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/260
+- ci: make CI gate require every job to succeed by @rin2yh in https://github.com/rin2yh/pumlv/pull/262
+- build(deps-dev): bump the npm-dependencies group in /internal/frontend with 12 updates by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/261
+- fix: Markdown 内の @startuml 以外の図が構文エラーになる不具合を直す by @rin2yh in https://github.com/rin2yh/pumlv/pull/263
+
 ## [v0.4.1](https://github.com/rin2yh/pumlv/compare/v0.4.0...v0.4.1) - 2026-11-29
 
 - ci: adopt GitHub Actions workflow dependency lockfiles by @rin2yh in https://github.com/rin2yh/pumlv/pull/237
