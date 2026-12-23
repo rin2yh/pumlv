@@ -11,10 +11,8 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-var (
-	startTagPattern = regexp.MustCompile(`^@start([a-z]+)`)
-	endTagPattern   = regexp.MustCompile(`^@end([a-z]+)$`)
-)
+// startTagPattern captures the diagram type of a start tag such as @startmindmap.
+var startTagPattern = regexp.MustCompile(`^@start([a-z]+)`)
 
 // MarkdownDiagram identifies one fenced diagram by its opening fence line.
 type MarkdownDiagram struct {
@@ -58,22 +56,18 @@ func extractMarkdownDiagrams(data []byte) []MarkdownDiagram {
 	return diagrams
 }
 
-// wrapDiagramSource adds whichever boundary tag is missing. The diagram type
-// comes from the tag that is present (for example @startmindmap or @endjson)
-// and defaults to uml, so a non-UML diagram is never nested inside @startuml.
+// wrapDiagramSource adds whichever boundary tag is missing. A block that opens
+// with its own start tag (for example @startmindmap) keeps that diagram type
+// instead of being nested inside @startuml; any other block is treated as UML.
 func wrapDiagramSource(source string) string {
 	lines := strings.Split(source, "\n")
-	last := strings.TrimSpace(lines[len(lines)-1])
 	diagramType := "uml"
 	if match := startTagPattern.FindStringSubmatch(strings.TrimSpace(lines[0])); match != nil {
 		diagramType = match[1]
 	} else {
-		if match := endTagPattern.FindStringSubmatch(last); match != nil {
-			diagramType = match[1]
-		}
-		source = "@start" + diagramType + "\n" + source
+		source = "@startuml\n" + source
 	}
-	if last != "@end"+diagramType {
+	if strings.TrimSpace(lines[len(lines)-1]) != "@end"+diagramType {
 		source += "\n@end" + diagramType
 	}
 	return source

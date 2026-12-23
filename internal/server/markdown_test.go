@@ -71,7 +71,6 @@ func TestExtractMarkdownPlantUML(t *testing.T) {
 		{"ignores fences inside indented code", "indented-code.md", "no-block.puml"},
 		{"non-UML diagram preserves both tags", "mindmap-both-tags.md", "mindmap.puml"},
 		{"non-UML diagram adds the matching end tag", "mindmap-start-only.md", "mindmap.puml"},
-		{"non-UML diagram adds the matching start tag", "mindmap-end-only.md", "mindmap.puml"},
 		{"ignores fences inside an HTML comment", "html-comment.md", "no-block.puml"},
 		{"accepts metadata after the language", "info-metadata.md", "sequence.puml"},
 		{"wraps an empty supported block", "empty-block.md", "empty-block.puml"},
@@ -186,6 +185,22 @@ func TestMarkdownDiagramsIncrementalLinesAcrossMixedBlocks(t *testing.T) {
 			got := extractMarkdownDiagrams([]byte(strings.Join(lines, tt.newline)))
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("diagrams = %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+func TestExtractMarkdownPlantUMLTreatsBlockWithoutStartTagAsUML(t *testing.T) {
+	// Only a leading start tag selects another diagram type; a trailing @end line never does.
+	for _, tt := range []struct{ name, body, want string }{
+		{"misspelled end tag", "A -> B\n@endum", "@startuml\nA -> B\n@endum\n@enduml\n"},
+		{"second diagram of another type", "A -> B\n@enduml\n\n@startmindmap\n* Root\n@endmindmap", "@startuml\nA -> B\n@enduml\n\n@startmindmap\n* Root\n@endmindmap\n@enduml\n"},
+		{"end tag of another type", "* Root\n@endmindmap", "@startuml\n* Root\n@endmindmap\n@enduml\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := extractMarkdownPlantUML([]byte("```puml\n" + tt.body + "\n```\n"))
+			if len(got) != 1 || string(got[0]) != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})
 	}
