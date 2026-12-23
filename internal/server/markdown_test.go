@@ -195,6 +195,7 @@ func TestExtractMarkdownPlantUMLTreatsBlockWithoutStartTagAsUML(t *testing.T) {
 	for _, tt := range []struct{ name, body, want string }{
 		{"misspelled end tag", "A -> B\n@endum", "@startuml\nA -> B\n@endum\n@enduml\n"},
 		{"second diagram of another type", "A -> B\n@enduml\n\n@startmindmap\n* Root\n@endmindmap", "@startuml\nA -> B\n@enduml\n\n@startmindmap\n* Root\n@endmindmap\n@enduml\n"},
+		{"first line that only resembles a start tag", "@startup -> Server: boot", "@startuml\n@startup -> Server: boot\n@enduml\n"},
 		{"end tag of another type", "* Root\n@endmindmap", "@startuml\n* Root\n@endmindmap\n@enduml\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

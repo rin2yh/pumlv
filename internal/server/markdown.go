@@ -14,6 +14,15 @@ import (
 // startTagPattern captures the diagram type of a start tag such as @startmindmap.
 var startTagPattern = regexp.MustCompile(`^@start([a-z]+)`)
 
+// diagramTypes lists the @start directives PlantUML defines. A first line that
+// merely begins with "@start", such as a participant named @startup, is source.
+var diagramTypes = map[string]struct{}{
+	"uml": {}, "bpm": {}, "board": {}, "chart": {}, "chen": {}, "chronology": {}, "creole": {},
+	"def": {}, "ditaa": {}, "dot": {}, "ebnf": {}, "files": {}, "flow": {}, "gantt": {}, "git": {},
+	"hcl": {}, "jcckit": {}, "json": {}, "latex": {}, "math": {}, "mindmap": {}, "nwdiag": {},
+	"project": {}, "regex": {}, "salt": {}, "wbs": {}, "wire": {}, "yaml": {},
+}
+
 // MarkdownDiagram identifies one fenced diagram by its opening fence line.
 type MarkdownDiagram struct {
 	Line   int    `json:"line"`
@@ -56,13 +65,18 @@ func extractMarkdownDiagrams(data []byte) []MarkdownDiagram {
 	return diagrams
 }
 
+func isDiagramType(name string) bool {
+	_, ok := diagramTypes[name]
+	return ok
+}
+
 // wrapDiagramSource adds whichever boundary tag is missing. A block that opens
 // with its own start tag (for example @startmindmap) keeps that diagram type
 // instead of being nested inside @startuml; any other block is treated as UML.
 func wrapDiagramSource(source string) string {
 	lines := strings.Split(source, "\n")
 	diagramType := "uml"
-	if match := startTagPattern.FindStringSubmatch(strings.TrimSpace(lines[0])); match != nil {
+	if match := startTagPattern.FindStringSubmatch(strings.TrimSpace(lines[0])); match != nil && isDiagramType(match[1]) {
 		diagramType = match[1]
 	} else {
 		source = "@startuml\n" + source
