@@ -80,8 +80,9 @@ func (s *Server) readSource(query url.Values) ([]byte, FileEntry, *sourceError) 
 	if !allowed {
 		return nil, FileEntry{}, &sourceError{http.StatusForbidden, "file not allowed"}
 	}
-	if !fileformat.IsMarkdown(abs) {
-		data, err := os.ReadFile(abs)
+	if !fileformat.IsMarkdown(entry.Path) {
+		// Read the path that the registry holds, not the one from the request.
+		data, err := os.ReadFile(entry.Path)
 		if err != nil {
 			return nil, FileEntry{}, &sourceError{http.StatusNotFound, err.Error()}
 		}
