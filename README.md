@@ -3,8 +3,7 @@
 
 A Go-based local preview server for PlantUML. Just run `pumlv <path>` and the diagram opens in your browser, re-rendering automatically whenever you save the file. No Java, no Docker, no external server required.
 
-- Renders inside the `pumlv` process with PlantUML itself, translated from Java to Go — your source never leaves your machine
-- `!include` of local files, the standard library (`!include <C4/C4_Context>`) and themes work
+- Renders entirely in the browser via PlantUML's TeaVM build — your source never leaves your machine
 - Live re-render over SSE the moment you save
 - Standalone process — works regardless of which editor you use
 
@@ -51,7 +50,7 @@ Existing PlantUML preview options have a few rough edges:
 
 - Most tools are editor plugins (VSCode / IntelliJ / Vim, etc.) that stop working the moment you switch editors. pumlv runs as a standalone process, independent of any editor.
 - Local rendering typically requires installing Java and Graphviz, or running Docker as separate infrastructure. pumlv has no runtime dependencies beyond the binary itself.
-- Web-based tools (e.g. plantuml.com) send your diagram source to an external server. pumlv renders inside its own process; your source never leaves your machine.
+- Web-based tools (e.g. plantuml.com) send your diagram source to an external server. pumlv renders entirely in the browser via PlantUML's TeaVM build; your source never leaves your machine.
 - Editor plugins can only preview the file currently open in that editor. pumlv accepts any file or directory path on the command line, regardless of what you have open.
 
 pumlv aims to remove all of these pain points.
@@ -60,17 +59,14 @@ pumlv aims to remove all of these pain points.
 
 ## About PlantUML rendering
 
-pumlv renders with [go-plantuml-wasm2go](https://github.com/rin2yh/go-plantuml-wasm2go): the MIT-licensed variant of PlantUML, translated from Java to Go and compiled into the binary. The server draws each diagram and sends the SVG to the browser. PlantUML source is never sent to any external service.
+To keep everything in the browser, this project bundles PlantUML's official TeaVM build (`plantuml.js` ~7 MB + `viz-global.js` ~1.4 MB) from the [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core) npm package. `internal/frontend/scripts/vendor-plantuml-core.mjs` copies the two files into `internal/frontend/public/plantuml/`, Vite copies them into `internal/static/dist/`, and `go:embed` then bundles them into the final binary. PlantUML source is never sent to any external service.
 
-- A diagram can `!include` the files below the folder that pumlv watches. When pumlv was started with a single file, that is the folder of the file.
-- `!include` of a URL does not work.
-- Class diagrams and the like are laid out by Smetana, PlantUML's own port of Graphviz.
-- Very large diagrams fail when the engine runs out of memory, for example a sequence diagram with 5,000 messages.
+pumlv modifies `plantuml.js` while vendoring it: the script raises PlantUML's hard-coded diagram dimension limit from 4096 px to 65536 px so that large ER / sequence diagrams render instead of being rejected. See [`credits/vendored.txt`](./credits/vendored.txt) for the full notice.
 
 ## License
 
 MIT. See [LICENSE](./LICENSE).
 
-The PlantUML engine is third-party: PlantUML is MIT, and it contains Smetana (EPL-1.0), TeaVM (Apache-2.0) and others. Like PlantUML's own MIT variant, it embeds all themes and the whole standard library as data, some of which are under other terms: the theme `sunlust` and the library AdaML are GPL, the icons of the libraries awslib and ibm are CC BY-ND 2.0, and some libraries state no license.
+The bundled browser assets are third-party: PlantUML (`plantuml.js`) is MIT, as is Viz.js (`viz-global.js`), which embeds Graphviz under the EPL-2.0.
 
-Third-party license texts are bundled in [`credits/`](./credits): `go.txt` for the Go dependencies, which includes the notices of the PlantUML engine, and `frontend.txt` for the npm packages in the SPA bundle (both generated). Run `pumlv credits` to print them all.
+Third-party license texts are bundled in [`credits/`](./credits): `go.txt` for the Go dependencies, `frontend.txt` for the npm packages in the SPA bundle (both generated), and `vendored.txt` for the vendored browser engine — PlantUML, Viz.js and Graphviz. Run `pumlv credits` to print them all.
