@@ -14,7 +14,7 @@ import (
 
 // go.txt and frontend.txt are generated from Go package dependencies and the
 // SPA's npm dependencies, respectively. go.txt includes the NOTICE file of
-// plantuml-go, which lists what the PlantUML engine contains.
+// go-plantuml-wasm2go, which lists what the PlantUML engine contains.
 //
 //go:embed credits
 var creditsFS embed.FS

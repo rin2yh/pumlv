@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	puml "github.com/rin2yh/plantuml-go"
+	puml "github.com/rin2yh/go-plantuml-wasm2go"
 )
 
 // Renderer turns PlantUML source into SVG. Every diagram runs in an engine of

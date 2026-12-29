@@ -60,7 +60,7 @@ pumlv aims to remove all of these pain points.
 
 ## About PlantUML rendering
 
-pumlv renders with [plantuml-go](https://github.com/rin2yh/plantuml-go): the MIT-licensed variant of PlantUML, translated from Java to Go and compiled into the binary. The server draws each diagram and sends the SVG to the browser. PlantUML source is never sent to any external service.
+pumlv renders with [go-plantuml-wasm2go](https://github.com/rin2yh/go-plantuml-wasm2go): the MIT-licensed variant of PlantUML, translated from Java to Go and compiled into the binary. The server draws each diagram and sends the SVG to the browser. PlantUML source is never sent to any external service.
 
 - A diagram can `!include` the files below the folder that pumlv watches. When pumlv was started with a single file, that is the folder of the file.
 - `!include` of a URL does not work.

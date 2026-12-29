@@ -407,8 +407,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================
 
-github.com/rin2yh/plantuml-go
-https://github.com/rin2yh/plantuml-go
+github.com/rin2yh/go-plantuml-wasm2go
+https://github.com/rin2yh/go-plantuml-wasm2go
 ----------------------------------------------------------------
 MIT License
 
@@ -437,9 +437,9 @@ NOTICE
 ----------------------------------------------------------------
 Third-party notices
 
-plantuml-go is licensed under the MIT License (see LICENSE). It also contains
+go-plantuml-wasm2go is licensed under the MIT License (see LICENSE). It also contains
 the software below, mostly as generated code, under the licenses given here.
-Programs built with plantuml-go contain this software too, so distribute this
+Programs built with go-plantuml-wasm2go contain this software too, so distribute this
 file with them.
 
 Like the MIT-licensed variant of PlantUML, the engine embeds all themes and the

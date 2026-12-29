@@ -7,7 +7,7 @@ require (
 	github.com/k1LoW/donegroup v1.10.4
 	github.com/muesli/termenv v0.16.0
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
-	github.com/rin2yh/plantuml-go v0.0.0-20261229230825-182ce7e52800
+	github.com/rin2yh/go-plantuml-wasm2go v0.0.0-20261229235122-43f46e98ea4b
 	github.com/spf13/cobra v1.10.2
 	github.com/yuin/goldmark v1.8.8
 )

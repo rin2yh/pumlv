@@ -4,7 +4,7 @@ This document provides project guidance for AI coding agents working with **puml
 
 ## Project Overview
 
-pumlv is a Go HTTP server with an embedded React SPA, compiled into a single binary. Rendering runs in the server via [plantuml-go](https://github.com/rin2yh/plantuml-go), PlantUML itself translated from Java to Go — no Java, no browser-side engine, no external server required.
+pumlv is a Go HTTP server with an embedded React SPA, compiled into a single binary. Rendering runs in the server via [go-plantuml-wasm2go](https://github.com/rin2yh/go-plantuml-wasm2go), PlantUML itself translated from Java to Go — no Java, no browser-side engine, no external server required.
 
 Go module: `github.com/rin2yh/pumlv`
 
@@ -42,7 +42,7 @@ into an options or request struct when that makes the call clearer.
 - `cmd/root.go` — CLI entry point (Cobra)
 - `internal/server/server.go` — net.Listen → http.Server, started under donegroup
 - `internal/server/handlers.go` — `/api/files`, `/api/file`, `/api/render`, `/api/events`, SPA serving
-- `internal/server/renderer.go` — SVG generation via plantuml-go; one engine per diagram, a few at a time
+- `internal/server/renderer.go` — SVG generation via go-plantuml-wasm2go; one engine per diagram, a few at a time
 - `internal/server/files.go` — file enumeration and whitelist (Registry); prevents directory traversal
 - `internal/server/watcher.go` — fsnotify + 100ms debounce → broadcast to Hub
 - `internal/server/hub.go` — SSE pub/sub
@@ -66,7 +66,7 @@ Internal endpoints (browser ↔ server). `/api/file` and `/api/render` enforce a
 
 ## CI/CD
 
-Uses **octocov** for coverage reporting. Releases automated via **tagpr** and **goreleaser**. `credits/` holds the bundled third-party license texts: `go.txt` and `frontend.txt` are generated. `go.txt` includes the NOTICE of plantuml-go, which covers the PlantUML engine.
+Uses **octocov** for coverage reporting. Releases automated via **tagpr** and **goreleaser**. `credits/` holds the bundled third-party license texts: `go.txt` and `frontend.txt` are generated. `go.txt` includes the NOTICE of go-plantuml-wasm2go, which covers the PlantUML engine.
 
 ## Architecture Decision Records
 
