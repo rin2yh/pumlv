@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/files", s.handleFiles)
 	mux.HandleFunc("/api/file", s.handleFile)
+	mux.HandleFunc("/api/render", s.handleRender)
 	mux.HandleFunc("/api/events", s.handleEvents)
 	mux.Handle("/", s.handleStatic())
 }
@@ -29,57 +31,80 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Query().Get("path")
-	if p == "" {
-		http.Error(w, "path is required", http.StatusBadRequest)
-		return
-	}
-	abs, err := filepath.Abs(p)
+	data, _, err := s.readSource(r.URL.Query())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, err.Error(), err.status)
 		return
-	}
-	entry, allowed := s.registry.lookup(abs)
-	if !allowed {
-		http.Error(w, "file not allowed", http.StatusForbidden)
-		return
-	}
-	var data []byte
-	if fileformat.IsMarkdown(abs) {
-		diagrams := entry.Diagrams
-		if len(diagrams) == 0 {
-			http.Error(w, "no PlantUML block", http.StatusNotFound)
-			return
-		}
-		selected := 0
-		if value, present := r.URL.Query()["line"]; present {
-			line, err := strconv.Atoi(value[0])
-			if err != nil || line < 1 {
-				http.Error(w, "invalid diagram line", http.StatusBadRequest)
-				return
-			}
-			selected = -1
-			for i, diagram := range diagrams {
-				if diagram.Line == line {
-					selected = i
-					break
-				}
-			}
-			if selected < 0 {
-				http.Error(w, "PlantUML block not found", http.StatusNotFound)
-				return
-			}
-		}
-		data = diagrams[selected].Source
-	} else {
-		data, err = os.ReadFile(abs)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
-			return
-		}
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write(data)
+}
+
+func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
+	data, entry, srcErr := s.readSource(r.URL.Query())
+	if srcErr != nil {
+		http.Error(w, srcErr.Error(), srcErr.status)
+		return
+	}
+	// The diagram can include the files below its source root: the watched
+	// folder, or the folder of a file that was named on its own.
+	svg, err := s.renderer.Render(r.Context(), Diagram{Source: string(data), Root: entry.Source, Dir: filepath.Dir(entry.Path)})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(svg)
+}
+
+type sourceError struct {
+	status  int
+	message string
+}
+
+func (e *sourceError) Error() string { return e.message }
+
+// readSource returns the PlantUML source that the path and line parameters
+// select, and the entry of its file. Only files in the registry can be read.
+func (s *Server) readSource(query url.Values) ([]byte, FileEntry, *sourceError) {
+	p := query.Get("path")
+	if p == "" {
+		return nil, FileEntry{}, &sourceError{http.StatusBadRequest, "path is required"}
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return nil, FileEntry{}, &sourceError{http.StatusBadRequest, err.Error()}
+	}
+	entry, allowed := s.registry.lookup(abs)
+	if !allowed {
+		return nil, FileEntry{}, &sourceError{http.StatusForbidden, "file not allowed"}
+	}
+	if !fileformat.IsMarkdown(abs) {
+		data, err := os.ReadFile(abs)
+		if err != nil {
+			return nil, FileEntry{}, &sourceError{http.StatusNotFound, err.Error()}
+		}
+		return data, entry, nil
+	}
+
+	diagrams := entry.Diagrams
+	if len(diagrams) == 0 {
+		return nil, FileEntry{}, &sourceError{http.StatusNotFound, "no PlantUML block"}
+	}
+	if !query.Has("line") {
+		return diagrams[0].Source, entry, nil
+	}
+	line, err := strconv.Atoi(query.Get("line"))
+	if err != nil || line < 1 {
+		return nil, FileEntry{}, &sourceError{http.StatusBadRequest, "invalid diagram line"}
+	}
+	for _, diagram := range diagrams {
+		if diagram.Line == line {
+			return diagram.Source, entry, nil
+		}
+	}
+	return nil, FileEntry{}, &sourceError{http.StatusNotFound, "PlantUML block not found"}
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

@@ -33,7 +33,7 @@ func newTestServer(t *testing.T, paths []string, exts []string) (*Server, *httpt
 		t.Fatalf("NewRegistry: %v", err)
 	}
 	hub := NewHub()
-	s := &Server{registry: reg, hub: hub}
+	s := &Server{registry: reg, hub: hub, renderer: NewRenderer()}
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
 	ts := httptest.NewServer(mux)
@@ -431,5 +431,56 @@ func TestMarkdownAPIsUseRegistrySnapshotAndOnlyUpdateChangedFile(t *testing.T) {
 	get("/api/file?path="+url.QueryEscape(first), 403)
 	if len(list()) != 1 {
 		t.Fatal("deleted file remains listed")
+	}
+}
+
+func TestHandleRender(t *testing.T) {
+	dir := t.TempDir()
+	puml := filepath.Join(dir, "a.puml")
+	if err := os.WriteFile(puml, []byte("@startuml\nAlice -> Bob\n@enduml\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	md := filepath.Join(dir, "b.md")
+	if err := os.WriteFile(md, []byte("```plantuml\nCarol -> Dave\n```\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "part.iuml"), []byte("participant Included\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	including := filepath.Join(dir, "c.puml")
+	if err := os.WriteFile(including, []byte("@startuml\n!include part.iuml\n@enduml\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, ts := newTestServer(t, []string{dir}, []string{".puml", ".md"})
+
+	tests := map[string]struct {
+		path   string
+		status int
+		want   string
+	}{
+		"file":         {puml, http.StatusOK, "Alice"},
+		"markdown":     {md, http.StatusOK, "Carol"},
+		"include":      {including, http.StatusOK, ">Included<"},
+		"unregistered": {filepath.Join(dir, "x.puml"), http.StatusForbidden, "file not allowed"},
+		"no path":      {"", http.StatusBadRequest, "path is required"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			resp, err := http.Get(ts.URL + "/api/render?path=" + url.QueryEscape(tt.path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			closeResponseBody(t, resp)
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != tt.status || !strings.Contains(string(body), tt.want) {
+				t.Errorf("got %d %.200s, want %d with %q", resp.StatusCode, body, tt.status, tt.want)
+			}
+			if got := resp.Header.Get("Content-Type"); tt.status == http.StatusOK && got != "image/svg+xml" {
+				t.Errorf("Content-Type = %q", got)
+			}
+		})
 	}
 }

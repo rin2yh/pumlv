@@ -13,8 +13,8 @@ import (
 //go:generate sh -c "go tool gocredits . > credits/go.txt"
 
 // go.txt and frontend.txt are generated from Go package dependencies and the
-// SPA's npm dependencies, respectively. vendored.txt is hand-written because
-// it carries the modification notice for the patched PlantUML engine.
+// SPA's npm dependencies, respectively. go.txt includes the NOTICE file of
+// plantuml-go, which lists what the PlantUML engine contains.
 //
 //go:embed credits
 var creditsFS embed.FS

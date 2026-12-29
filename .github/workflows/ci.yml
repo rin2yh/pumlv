@@ -67,7 +67,8 @@ jobs:
   backend:
     name: Backend
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The PlantUML engine is about 100 MB of Go: with -race it builds in about 7 minutes.
+    timeout-minutes: 25
     permissions:
       contents: read
       pull-requests: write

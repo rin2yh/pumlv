@@ -46,10 +46,9 @@ beforeEach(() => {
   capturedEventHandler = null;
   mockedFetchFiles.mockResolvedValue(FILES);
   mockedFetchFileSource.mockImplementation(async (path) => SOURCES[path] ?? "");
-  mockedRenderPlantUML.mockImplementation(async (src) => {
-    const path = Object.keys(SOURCES).find((p) => SOURCES[p] === src);
-    return path ? RENDERED[path]! : "data:image/svg+xml;charset=utf-8,unknown";
-  });
+  mockedRenderPlantUML.mockImplementation(
+    async (path) => RENDERED[path] ?? "data:image/svg+xml;charset=utf-8,unknown",
+  );
   mockedSubscribe.mockImplementation((handler) => {
     capturedEventHandler = handler;
     return () => {

@@ -15,13 +15,16 @@ export async function fetchFiles(): Promise<FileEntry[]> {
 }
 
 export async function fetchFileSource(path: string, signal?: AbortSignal): Promise<string> {
-  const target = parseSelection(path);
-  const query = `path=${encodeURIComponent(target.path)}${target.line !== undefined ? `&line=${target.line}` : ""}`;
-  const res = await fetch(`/api/file?${query}`, { signal });
+  const res = await fetch(`/api/file?${selectionQuery(path)}`, { signal });
   if (!res.ok) {
     throw new Error(`failed to load source: ${res.status}`);
   }
   return res.text();
+}
+
+export function selectionQuery(key: string): string {
+  const { path, line } = parseSelection(key);
+  return `path=${encodeURIComponent(path)}${line !== undefined ? `&line=${line}` : ""}`;
 }
 
 export function sameFilePaths(a: FileEntry[], b: FileEntry[]): boolean {
