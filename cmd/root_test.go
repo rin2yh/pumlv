@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"flag"
 	"io"
 	"net"
 	"net/http"
@@ -54,27 +55,7 @@ func run(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-const wantHelp = `pumlv starts a local web server that previews PlantUML files in the browser with live reload.
-
-Usage:
-  pumlv [paths...] [flags]
-  pumlv [command]
-
-Available Commands:
-  completion  Generate the autocompletion script for the specified shell
-  credits     Print third-party license credits bundled in this binary
-  help        Help about any command
-
-Flags:
-      --ext strings   File extensions to watch (default [.puml,.plantuml,.iuml,.wsd,.md])
-  -h, --help          help for pumlv
-      --host string   Host to bind (default "127.0.0.1")
-      --no-open       Do not open the browser automatically
-      --port int      TCP port to listen on (0 = pick a free port)
-  -v, --version       version for pumlv
-
-Use "pumlv [command] --help" for more information about a command.
-`
+var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
 type failingWriter struct{ err error }
 
@@ -169,8 +150,18 @@ func TestExecute(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stdout != wantHelp {
-			t.Errorf("--help printed:\n%s\nwant:\n%s", stdout, wantHelp)
+		golden := filepath.Join("testdata", "help.golden")
+		if *update {
+			if err := os.WriteFile(golden, []byte(stdout), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(golden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stdout != string(want) {
+			t.Errorf("--help printed:\n%s\nwant (%s, rewritten by go test ./cmd -update):\n%s", stdout, golden, want)
 		}
 		if want := "Local PlantUML preview server"; rootCmd.Short != want {
 			t.Errorf("Short = %q, want %q", rootCmd.Short, want)

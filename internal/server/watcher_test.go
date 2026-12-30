@@ -1133,3 +1133,28 @@ func TestWatcher_retryPaths(t *testing.T) {
 		assertNoTreeEvent(t, sub)
 	})
 }
+
+func TestWatcher_debounce(t *testing.T) {
+	t.Run("waits 100ms for further events", func(t *testing.T) {
+		if want := 100 * time.Millisecond; debounceInterval != want {
+			t.Errorf("debounceInterval = %v, want %v", debounceInterval, want)
+		}
+	})
+}
+
+func TestWatcher_registerPath(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		got  time.Duration
+		want time.Duration
+	}{
+		{"retries after 100ms at first", watchRetryInterval, 100 * time.Millisecond},
+		{"retries after 5s at most", maxWatchRetryInterval, 5 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Errorf("interval = %v, want %v", tt.got, tt.want)
+			}
+		})
+	}
+}
