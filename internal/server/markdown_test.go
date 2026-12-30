@@ -191,6 +191,48 @@ func Test_extractMarkdownDiagrams(t *testing.T) {
 			})
 		}
 	})
+	t.Run("counts a leading blank line", func(t *testing.T) {
+		diagrams := extractMarkdownDiagrams([]byte("\n```puml\nAlice -> Bob\n```\n"))
+		if len(diagrams) != 1 || diagrams[0].Line != 2 {
+			t.Errorf("diagrams = %+v, want one at line 2", diagrams)
+		}
+	})
+}
+
+func Test_wrapDiagramSource(t *testing.T) {
+	types := []string{"uml", "bpm", "board", "chart", "chen", "chronology", "creole", "def", "ditaa", "dot", "ebnf", "files", "flow", "gantt", "git", "hcl", "jcckit", "json", "latex", "math", "mindmap", "nwdiag", "project", "regex", "salt", "wbs", "wire", "yaml"}
+	for _, diagramType := range types {
+		t.Run("keeps a "+diagramType+" diagram as written", func(t *testing.T) {
+			source := "@start" + diagramType + "\nbody\n@end" + diagramType
+			if got := wrapDiagramSource(source); got != source {
+				t.Errorf("wrapDiagramSource(%q) = %q, want it unchanged", source, got)
+			}
+		})
+	}
+}
+
+func Test_extractDiagramTitle(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		source string
+		want   string
+	}{
+		{"space", "@startuml\ntitle Login\n@enduml", "Login"},
+		{"tab", "@startuml\ntitle\tLogin\n@enduml", "Login"},
+		{"colon", "@startuml\ntitle:Login\n@enduml", "Login"},
+		{"indented", "@startuml\n  title Login\n@enduml", "Login"},
+		{"blank line after the title", "@startuml\ntitle Login\n\nAlice -> Bob\n@enduml", "Login"},
+		{"last title wins", "@startuml\ntitle Login\ntitle Logout\n@enduml", "Logout"},
+		{"multi-line title after a title", "@startuml\ntitle Login\ntitle\nLogout\nend title\n@enduml", ""},
+		{"indented multi-line title", "@startuml\ntitle Login\n  title\nLogout\nend title\n@enduml", ""},
+		{"no title", "@startuml\ntitled Login\n@enduml", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := extractDiagramTitle(tt.source); got != tt.want {
+				t.Errorf("extractDiagramTitle(%q) = %q, want %q", tt.source, got, tt.want)
+			}
+		})
+	}
 }
 
 func benchmarkMarkdown(diagrams int) []byte {
