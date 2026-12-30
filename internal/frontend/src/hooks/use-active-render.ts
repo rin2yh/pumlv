@@ -22,7 +22,6 @@ export function useActiveRender(active: string | null): UseActiveRenderResult {
 
   useEffect(() => {
     if (!active) {
-      shown.current = null;
       setSource("");
       setRender({ kind: "idle" });
       return;

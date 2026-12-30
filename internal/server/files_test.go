@@ -1211,13 +1211,8 @@ func BenchmarkRegistryList(b *testing.B) {
 func TestRegistry_includeRoot(t *testing.T) {
 	dir := t.TempDir()
 	sub := filepath.Join(dir, "sub")
-	if err := os.Mkdir(sub, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	file := filepath.Join(sub, "a.puml")
-	if err := os.WriteFile(file, []byte("@startuml\n@enduml\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeRegistryFile(t, file)
 	tests := map[string]struct {
 		sources []string
 		want    string

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,9 +30,8 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
-	data, _, err := s.readSource(r.URL.Query())
-	if err != nil {
-		http.Error(w, err.Error(), err.status)
+	data, _, ok := s.readSource(w, r)
+	if !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -41,9 +39,8 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
-	data, entry, srcErr := s.readSource(r.URL.Query())
-	if srcErr != nil {
-		http.Error(w, srcErr.Error(), srcErr.status)
+	data, entry, ok := s.readSource(w, r)
+	if !ok {
 		return
 	}
 	svg, err := s.renderer.Render(r.Context(), Diagram{Source: string(data), Root: s.registry.includeRoot(entry), Dir: filepath.Dir(entry.Path)})
@@ -57,51 +54,52 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(svg)
 }
 
-type sourceError struct {
-	status  int
-	message string
-}
-
-func (e *sourceError) Error() string { return e.message }
-
-func (s *Server) readSource(query url.Values) ([]byte, FileEntry, *sourceError) {
+func (s *Server) readSource(w http.ResponseWriter, r *http.Request) ([]byte, FileEntry, bool) {
+	query := r.URL.Query()
 	p := query.Get("path")
 	if p == "" {
-		return nil, FileEntry{}, &sourceError{http.StatusBadRequest, "path is required"}
+		http.Error(w, "path is required", http.StatusBadRequest)
+		return nil, FileEntry{}, false
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
-		return nil, FileEntry{}, &sourceError{http.StatusBadRequest, err.Error()}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return nil, FileEntry{}, false
 	}
 	entry, allowed := s.registry.lookup(abs)
 	if !allowed {
-		return nil, FileEntry{}, &sourceError{http.StatusForbidden, "file not allowed"}
+		http.Error(w, "file not allowed", http.StatusForbidden)
+		return nil, FileEntry{}, false
 	}
 	if !fileformat.IsMarkdown(entry.Path) {
 		data, err := os.ReadFile(entry.Path)
 		if err != nil {
-			return nil, FileEntry{}, &sourceError{http.StatusNotFound, err.Error()}
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return nil, FileEntry{}, false
 		}
-		return data, entry, nil
+		return data, entry, true
 	}
 
 	diagrams := entry.Diagrams
 	if len(diagrams) == 0 {
-		return nil, FileEntry{}, &sourceError{http.StatusNotFound, "no PlantUML block"}
+		http.Error(w, "no PlantUML block", http.StatusNotFound)
+		return nil, FileEntry{}, false
 	}
 	if !query.Has("line") {
-		return diagrams[0].Source, entry, nil
+		return diagrams[0].Source, entry, true
 	}
 	line, err := strconv.Atoi(query.Get("line"))
 	if err != nil || line < 1 {
-		return nil, FileEntry{}, &sourceError{http.StatusBadRequest, "invalid diagram line"}
+		http.Error(w, "invalid diagram line", http.StatusBadRequest)
+		return nil, FileEntry{}, false
 	}
 	for _, diagram := range diagrams {
 		if diagram.Line == line {
-			return diagram.Source, entry, nil
+			return diagram.Source, entry, true
 		}
 	}
-	return nil, FileEntry{}, &sourceError{http.StatusNotFound, "PlantUML block not found"}
+	http.Error(w, "PlantUML block not found", http.StatusNotFound)
+	return nil, FileEntry{}, false
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
