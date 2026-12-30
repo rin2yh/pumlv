@@ -5,6 +5,7 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/actions-lock.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/ci-retry.yml': []
     '.github/workflows/ci.yml':
         - 'actions/cache@v5.0.5'
         - 'actions/checkout@v7.0.1'
