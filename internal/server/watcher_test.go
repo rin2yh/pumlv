@@ -1113,6 +1113,12 @@ func TestWatcher_retryPaths(t *testing.T) {
 			t.Fatalf("failed creation emitted an event: %+v", event)
 		case <-time.After(2 * debounceInterval):
 		}
+		w.retryPaths(time.Now().Add(time.Hour))
+		select {
+		case event := <-sub:
+			t.Fatalf("failed retry emitted an event: %+v", event)
+		default:
+		}
 		reg.readFile = os.ReadFile
 		w.retryPaths(time.Now().Add(time.Hour))
 		select {

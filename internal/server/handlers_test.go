@@ -63,12 +63,17 @@ func TestServer_handleFiles(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		t.Errorf("unexpected content-type: %q", ct)
 	}
-	var entries []FileEntry
+	var entries []map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&entries); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Name != "a.puml" {
-		t.Errorf("unexpected entries: %+v", entries)
+	source, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{{"path": filepath.Join(source, "a.puml"), "rel": "a.puml", "name": "a.puml", "source": source}}
+	if !reflect.DeepEqual(entries, want) {
+		t.Errorf("entries = %v, want %v", entries, want)
 	}
 }
 

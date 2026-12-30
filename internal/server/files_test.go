@@ -378,6 +378,16 @@ func TestRegistry_addPath(t *testing.T) {
 			})
 		}
 	})
+	t.Run("missing path is left to the remove event", func(t *testing.T) {
+		dir := t.TempDir()
+		r, err := NewRegistry([]string{dir}, []string{".puml"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed, err := r.addPath(filepath.Join(dir, "missing.puml"), nil); err != nil || changed {
+			t.Fatalf("addPath(missing) = %v, %v, want false, nil", changed, err)
+		}
+	})
 	t.Run("directory add commits only on success", func(t *testing.T) {
 		dir := t.TempDir()
 		existing := filepath.Join(dir, "existing.puml")
