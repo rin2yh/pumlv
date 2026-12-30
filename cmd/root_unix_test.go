@@ -20,8 +20,6 @@ import (
 type serveResult struct {
 	err    error
 	stderr string
-	// opened is the URL handed to the browser, empty if none was started.
-	opened string
 	// files is the status of GET /api/files while the server was up.
 	files int
 }
@@ -161,7 +159,7 @@ func TestRootFailsBeforeListening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer busy.Close()
+	defer func() { _ = busy.Close() }()
 	_, port, _ := net.SplitHostPort(busy.Addr().String())
 
 	for name, args := range map[string][]string{
