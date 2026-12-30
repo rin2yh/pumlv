@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.5.0](https://github.com/rin2yh/pumlv/compare/v0.4.2...v0.5.0) - 2026-12-30
+
+- Add gomu mutation testing to CI by @rin2yh in https://github.com/rin2yh/pumlv/pull/267
+- Adopt go-rinlint and apply it to the Go code by @rin2yh in https://github.com/rin2yh/pumlv/pull/270
+- Add tests for the mutants gomu found alive by @rin2yh in https://github.com/rin2yh/pumlv/pull/269
+- Update go-rinlint to v0.1.1 and enable nofuncdata by @rin2yh in https://github.com/rin2yh/pumlv/pull/272
+- feat: 描画をサーバー側の go-plantuml-wasm2go に置き換える by @rin2yh in https://github.com/rin2yh/pumlv/pull/266
+
 ## [v0.4.2](https://github.com/rin2yh/pumlv/compare/v0.4.1...v0.4.2) - 2026-12-23
 
 - build(deps): bump aquasecurity/setup-trivy from 0.2.6 to 0.3.1 in the github-actions group by @dependabot[bot] in https://github.com/rin2yh/pumlv/pull/252
