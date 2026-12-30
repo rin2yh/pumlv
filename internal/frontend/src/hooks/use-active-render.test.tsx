@@ -58,6 +58,7 @@ describe("useActiveRender", () => {
     expect(result.current.source).toBe("@startuml\n@enduml");
     expect(result.current.render).toEqual({ kind: "ok", svg: "data:image/svg+xml,svg" });
     expect(mockedFetchFileSource).toHaveBeenCalledWith("/a.puml", expect.any(AbortSignal));
+    expect(mockedRenderPlantUML).toHaveBeenCalledWith("/a.puml", expect.any(AbortSignal));
   });
 
   it("shows loading state while the source/render is in flight", async () => {
@@ -139,6 +140,24 @@ describe("useActiveRender", () => {
     expect(result.current.render).toEqual({ kind: "ok", svg: "data:image/svg+xml,svg" });
     // The stale `/a.puml` fetch resolved first but must not reach renderPlantUML.
     expect(mockedRenderPlantUML).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the previous diagram visible while reloading the same file", async () => {
+    mockedFetchFileSource.mockResolvedValue("source");
+    const next = deferred<string>();
+    mockedRenderPlantUML.mockResolvedValueOnce("old-svg").mockReturnValueOnce(next.promise);
+    const { result } = renderActive("/a.puml");
+    await flush(3);
+
+    act(() => result.current.reload());
+    await flush(3);
+    expect(result.current.render).toEqual({ kind: "ok", svg: "old-svg" });
+
+    await act(async () => {
+      next.resolve("new-svg");
+      await Promise.resolve();
+    });
+    expect(result.current.render).toEqual({ kind: "ok", svg: "new-svg" });
   });
 
   it("re-fetches when reload is invoked", async () => {

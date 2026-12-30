@@ -37,7 +37,7 @@ func newTestServer(t *testing.T, paths []string, exts []string) (*Server, *httpt
 		t.Fatalf("NewRegistry: %v", err)
 	}
 	hub := NewHub()
-	s := &Server{registry: reg, hub: hub}
+	s := &Server{registry: reg, hub: hub, renderer: NewRenderer()}
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
 	ts := httptest.NewServer(mux)
@@ -675,4 +675,124 @@ func TestServer_handleStatic(t *testing.T) {
 			t.Errorf("GET %s: status %d and %d bytes, want 200 and the %d embedded bytes", asset, resp.StatusCode, len(got), len(want))
 		}
 	})
+}
+
+func TestServer_handleRender(t *testing.T) {
+	dir := t.TempDir()
+	puml := filepath.Join(dir, "a.puml")
+	if err := os.WriteFile(puml, []byte("@startuml\nAlice -> Bob\n@enduml\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	md := filepath.Join(dir, "b.md")
+	if err := os.WriteFile(md, []byte("```plantuml\nCarol -> Dave\n```\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "part.iuml"), []byte("participant Included\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	including := filepath.Join(dir, "c.puml")
+	if err := os.WriteFile(including, []byte("@startuml\n!include part.iuml\n@enduml\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, ts := newTestServer(t, []string{dir}, []string{".puml", ".md"})
+
+	t.Run("reports a failed render", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "removed")
+		md := filepath.Join(dir, "a.md")
+		writeRegistryFile(t, md)
+		s, ts := newTestServer(t, []string{dir}, []string{".md"})
+		s.registry.files[md] = FileEntry{Path: md, Source: dir, Diagrams: []MarkdownDiagram{{Line: 1, Source: []byte("@startuml\n@enduml\n")}}}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.Get(ts.URL + "/api/render?path=" + url.QueryEscape(md))
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeResponseBody(t, resp)
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), "puml: ") {
+			t.Errorf("got %d %q, want 500 and the reason", resp.StatusCode, body)
+		}
+	})
+
+	tests := map[string]struct {
+		path   string
+		status int
+		want   string
+	}{
+		"file":         {puml, http.StatusOK, "Alice"},
+		"markdown":     {md, http.StatusOK, "Carol"},
+		"include":      {including, http.StatusOK, ">Included<"},
+		"unregistered": {filepath.Join(dir, "x.puml"), http.StatusForbidden, "file not allowed\n"},
+		"no path":      {"", http.StatusBadRequest, "path is required\n"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			resp, err := http.Get(ts.URL + "/api/render?path=" + url.QueryEscape(tt.path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			closeResponseBody(t, resp)
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != tt.status || !strings.Contains(string(body), tt.want) {
+				t.Errorf("got %d %.200s, want %d with %q", resp.StatusCode, body, tt.status, tt.want)
+			}
+			if tt.status != http.StatusOK && string(body) != tt.want {
+				t.Errorf("body = %q, want only %q", body, tt.want)
+			}
+			got := []string{resp.Header.Get("Content-Type"), resp.Header.Get("Cache-Control"), resp.Header.Get("Content-Security-Policy")}
+			want := []string{"image/svg+xml", "no-store", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"}
+			if tt.status == http.StatusOK && !reflect.DeepEqual(got, want) {
+				t.Errorf("headers = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestServer_readSource(t *testing.T) {
+	dir := t.TempDir()
+	md := filepath.Join(dir, "a.md")
+	if err := os.WriteFile(md, []byte("```plantuml\nAlice -> Bob\n```\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(dir, "gone.puml")
+	writeRegistryFile(t, gone)
+	s, _ := newTestServer(t, []string{dir}, []string{".puml", ".md"})
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(dir, "empty.md")
+	s.registry.files[empty] = FileEntry{Path: empty}
+
+	tests := map[string]struct {
+		path, line string
+		status     int
+		want       string
+	}{
+		"first diagram":     {md, "", http.StatusOK, ""},
+		"diagram by line":   {md, "&line=1", http.StatusOK, ""},
+		"no path":           {"", "", http.StatusBadRequest, "path is required\n"},
+		"unregistered":      {filepath.Join(dir, "x.puml"), "", http.StatusForbidden, "file not allowed\n"},
+		"removed file":      {gone, "", http.StatusNotFound, ""},
+		"no diagram":        {empty, "", http.StatusNotFound, "no PlantUML block\n"},
+		"line zero":         {md, "&line=0", http.StatusBadRequest, "invalid diagram line\n"},
+		"line out of range": {md, "&line=99999999999999999999", http.StatusBadRequest, "invalid diagram line\n"},
+		"other line":        {md, "&line=2", http.StatusNotFound, "PlantUML block not found\n"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			data, entry, ok := s.readSource(w, httptest.NewRequest(http.MethodGet, "/?path="+url.QueryEscape(tt.path)+tt.line, nil))
+			if want := tt.status == http.StatusOK; ok != want || (len(data) > 0) != want || (entry.Path != "") != want {
+				t.Errorf("readSource = %q, %+v, %v", data, entry, ok)
+			}
+			if w.Code != tt.status || !strings.HasSuffix(w.Body.String(), tt.want) {
+				t.Errorf("response = %d %q, want %d %q", w.Code, w.Body, tt.status, tt.want)
+			}
+		})
+	}
 }

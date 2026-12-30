@@ -17,6 +17,7 @@ import (
 func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/files", s.handleFiles)
 	mux.HandleFunc("/api/file", s.handleFile)
+	mux.HandleFunc("/api/render", s.handleRender)
 	mux.HandleFunc("/api/events", s.handleEvents)
 	mux.Handle("/", s.handleStatic())
 }
@@ -29,57 +30,76 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Query().Get("path")
+	data, _, ok := s.readSource(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
+	data, entry, ok := s.readSource(w, r)
+	if !ok {
+		return
+	}
+	svg, err := s.renderer.Render(r.Context(), Diagram{Source: string(data), Root: s.registry.includeRoot(entry), Dir: filepath.Dir(entry.Path)})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(svg)
+}
+
+func (s *Server) readSource(w http.ResponseWriter, r *http.Request) ([]byte, FileEntry, bool) {
+	query := r.URL.Query()
+	p := query.Get("path")
 	if p == "" {
 		http.Error(w, "path is required", http.StatusBadRequest)
-		return
+		return nil, FileEntry{}, false
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return nil, FileEntry{}, false
 	}
 	entry, allowed := s.registry.lookup(abs)
 	if !allowed {
 		http.Error(w, "file not allowed", http.StatusForbidden)
-		return
+		return nil, FileEntry{}, false
 	}
-	var data []byte
-	if fileformat.IsMarkdown(abs) {
-		diagrams := entry.Diagrams
-		if len(diagrams) == 0 {
-			http.Error(w, "no PlantUML block", http.StatusNotFound)
-			return
-		}
-		selected := 0
-		if value, present := r.URL.Query()["line"]; present {
-			line, err := strconv.Atoi(value[0])
-			if err != nil || line < 1 {
-				http.Error(w, "invalid diagram line", http.StatusBadRequest)
-				return
-			}
-			selected = -1
-			for i, diagram := range diagrams {
-				if diagram.Line == line {
-					selected = i
-					break
-				}
-			}
-			if selected < 0 {
-				http.Error(w, "PlantUML block not found", http.StatusNotFound)
-				return
-			}
-		}
-		data = diagrams[selected].Source
-	} else {
-		data, err = os.ReadFile(abs)
+	if !fileformat.IsMarkdown(entry.Path) {
+		data, err := os.ReadFile(entry.Path)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
-			return
+			return nil, FileEntry{}, false
+		}
+		return data, entry, true
+	}
+
+	diagrams := entry.Diagrams
+	if len(diagrams) == 0 {
+		http.Error(w, "no PlantUML block", http.StatusNotFound)
+		return nil, FileEntry{}, false
+	}
+	if !query.Has("line") {
+		return diagrams[0].Source, entry, true
+	}
+	line, err := strconv.Atoi(query.Get("line"))
+	if err != nil || line < 1 {
+		http.Error(w, "invalid diagram line", http.StatusBadRequest)
+		return nil, FileEntry{}, false
+	}
+	for _, diagram := range diagrams {
+		if diagram.Line == line {
+			return diagram.Source, entry, true
 		}
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = w.Write(data)
+	http.Error(w, "PlantUML block not found", http.StatusNotFound)
+	return nil, FileEntry{}, false
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

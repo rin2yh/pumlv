@@ -1204,3 +1204,35 @@ func BenchmarkRegistryList(b *testing.B) {
 		})
 	}
 }
+
+func TestRegistry_includeRoot(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	file := filepath.Join(sub, "a.puml")
+	writeRegistryFile(t, file)
+	tests := map[string]struct {
+		sources []string
+		want    string
+	}{
+		"file only":          {[]string{file}, sub},
+		"folder then file":   {[]string{dir, file}, dir},
+		"file then folder":   {[]string{file, dir}, dir},
+		"folder then nested": {[]string{dir, sub}, dir},
+		"nested then folder": {[]string{sub, dir}, dir},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			r, err := NewRegistry(tt.sources, []string{".puml"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry, ok := r.lookup(file)
+			if !ok {
+				t.Fatal("file is not registered")
+			}
+			if got := r.includeRoot(entry); got != tt.want {
+				t.Errorf("includeRoot = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

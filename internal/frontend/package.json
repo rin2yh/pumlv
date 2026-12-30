@@ -6,9 +6,8 @@
   "packageManager": "pnpm@11.0.8",
   "scripts": {
     "dev": "vite",
-    "vendor:plantuml": "node scripts/vendor-plantuml-core.mjs",
     "credits": "node scripts/generate-frontend-credits.mjs",
-    "build": "node scripts/vendor-plantuml-core.mjs && node scripts/generate-frontend-credits.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/generate-frontend-credits.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "oxlint src",
     "fmt": "oxfmt --write src",
@@ -29,7 +28,6 @@
   },
   "devDependencies": {
     "@babel/core": "^8.1.9",
-    "@plantuml/core": "^1.2026.10",
     "@playwright/test": "1.66.1",
     "@rolldown/plugin-babel": "^0.3.2",
     "@storybook/addon-vitest": "11.0.7",

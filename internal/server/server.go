@@ -24,6 +24,7 @@ type Server struct {
 	registry *Registry
 	watcher  *Watcher
 	hub      *Hub
+	renderer *Renderer
 	httpd    *http.Server
 }
 
@@ -40,7 +41,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{opts: opts, registry: reg, watcher: w, hub: hub}
+	s := &Server{opts: opts, registry: reg, watcher: w, hub: hub, renderer: NewRenderer()}
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
 	s.httpd = &http.Server{

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchFileSource } from "../api/files";
 import { renderPlantUML } from "../plantuml/renderer";
 
@@ -18,6 +18,7 @@ export function useActiveRender(active: string | null): UseActiveRenderResult {
   const [source, setSource] = useState<string>("");
   const [render, setRender] = useState<RenderState>({ kind: "idle" });
   const [reloadKey, setReloadKey] = useState(0);
+  const shown = useRef<string | null>(null);
 
   useEffect(() => {
     if (!active) {
@@ -27,14 +28,17 @@ export function useActiveRender(active: string | null): UseActiveRenderResult {
     }
 
     const controller = new AbortController();
-    setRender({ kind: "loading" });
+    // On a reload, the previous diagram stays visible until the new one is ready.
+    const isReload = shown.current === active;
+    shown.current = active;
+    setRender((prev) => (isReload && prev.kind === "ok" ? prev : { kind: "loading" }));
 
     void (async () => {
       try {
         const src = await fetchFileSource(active, controller.signal);
         if (controller.signal.aborted) return;
         setSource(src);
-        const svg = await renderPlantUML(src);
+        const svg = await renderPlantUML(active, controller.signal);
         if (controller.signal.aborted) return;
         setRender({ kind: "ok", svg });
       } catch (e) {
