@@ -23,7 +23,6 @@ var (
 	flagExt    []string
 )
 
-// Credits holds the bundled third-party license texts, injected from main.
 var Credits string
 
 var creditsCmd = &cobra.Command{
@@ -90,13 +89,12 @@ func init() {
 	rootCmd.Flags().IntVar(&flagPort, "port", 0, "TCP port to listen on (0 = pick a free port)")
 	rootCmd.Flags().StringVar(&flagHost, "host", "127.0.0.1", "Host to bind")
 	rootCmd.Flags().BoolVar(&flagNoOpen, "no-open", false, "Do not open the browser automatically")
-	defaultExts := fileformat.GetPlantUMLExtensions()
+	defaultExts := fileformat.PlantUMLExtensions()
 	defaultExts = append(defaultExts, fileformat.MarkdownExtension)
 	rootCmd.Flags().StringSliceVar(&flagExt, "ext", defaultExts, "File extensions to watch")
 	rootCmd.AddCommand(creditsCmd)
 }
 
-// Execute runs the root command.
 func Execute() error {
 	return rootCmd.Execute()
 }

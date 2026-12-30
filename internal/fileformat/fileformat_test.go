@@ -5,16 +5,25 @@ import (
 	"testing"
 )
 
-func TestPlantUMLExtensionsMatchMarkdownLanguages(t *testing.T) {
-	for _, ext := range GetPlantUMLExtensions() {
-		language := strings.TrimPrefix(ext, ".")
-		if !IsPlantUMLLanguage(language) {
-			t.Errorf("extension %q has no matching Markdown language %q", ext, language)
+func TestPlantUMLExtensions(t *testing.T) {
+	t.Run("matches Markdown languages", func(t *testing.T) {
+		for _, ext := range PlantUMLExtensions() {
+			language := strings.TrimPrefix(ext, ".")
+			if !IsPlantUMLLanguage(language) {
+				t.Errorf("extension %q has no matching Markdown language %q", ext, language)
+			}
 		}
-	}
+	})
+	t.Run("returns a copy", func(t *testing.T) {
+		extensions := PlantUMLExtensions()
+		extensions[0] = ".changed"
+		if got := PlantUMLExtensions()[0]; got != ".puml" {
+			t.Fatalf("extension list changed through returned slice: %q", got)
+		}
+	})
 }
 
-func TestIsPlantUMLLanguagePreservesCaseSensitivity(t *testing.T) {
+func TestIsPlantUMLLanguage(t *testing.T) {
 	for _, tt := range []struct {
 		language string
 		want     bool
@@ -34,15 +43,7 @@ func TestIsPlantUMLLanguagePreservesCaseSensitivity(t *testing.T) {
 	}
 }
 
-func TestGetPlantUMLExtensionsReturnsCopy(t *testing.T) {
-	extensions := GetPlantUMLExtensions()
-	extensions[0] = ".changed"
-	if got := GetPlantUMLExtensions()[0]; got != ".puml" {
-		t.Fatalf("extension list changed through returned slice: %q", got)
-	}
-}
-
-func TestIsMarkdownIgnoresCase(t *testing.T) {
+func TestIsMarkdown(t *testing.T) {
 	for _, tt := range []struct {
 		path string
 		want bool

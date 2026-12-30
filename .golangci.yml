@@ -4,13 +4,46 @@ linters:
   default: none
   enable:
     - errcheck
+    - funcname
     - gocritic
     - govet
     - ineffassign
+    - mimicmock
+    - nocomment
+    - onelinetestdata
+    - onetest
     - revive
     - staticcheck
+    - structsize
+    - tabletest
+    - testpair
     - unused
   settings:
+    custom:
+      funcname:
+        type: module
+        settings:
+          verbs:
+            - broadcast
+            - debounce
+            - loop
+            - register
+            - retry
+            - unsubscribe
+      mimicmock:
+        type: module
+      nocomment:
+        type: module
+      onelinetestdata:
+        type: module
+      onetest:
+        type: module
+      structsize:
+        type: module
+      tabletest:
+        type: module
+      testpair:
+        type: module
     revive:
       rules:
         - name: argument-limit
