@@ -65,7 +65,7 @@ Internal endpoints (browser ↔ server). `/api/file` enforces a whitelist to pre
 
 ## CI/CD
 
-Uses **octocov** for coverage reporting. Releases automated via **tagpr** and **goreleaser**. `credits/` holds the bundled third-party license texts: `go.txt` and `frontend.txt` are generated, `vendored.txt` is hand-written.
+Uses **octocov** for coverage reporting. **gomu** runs mutation testing on the lines a pull request changes in `cmd/` and `internal/`, and fails the `Mutation test` job below a mutation score of 75%; `gomu survivors` lists the mutants the tests did not catch. Releases automated via **tagpr** and **goreleaser**. `credits/` holds the bundled third-party license texts: `go.txt` and `frontend.txt` are generated, `vendored.txt` is hand-written.
 
 ## Architecture Decision Records
 
