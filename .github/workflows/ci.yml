@@ -85,6 +85,9 @@ jobs:
         with:
           version-file: .golangci-lint-version
           install-only: true
+        env:
+          # go-rinlint は go.mod より新しい Go を求めるため、カスタムビルドで toolchain を取得させる。
+          GOTOOLCHAIN: auto
 
       - uses: $/.github/actions/setup-frontend
 
