@@ -34,6 +34,7 @@ func TestIsPlantUMLLanguage(t *testing.T) {
 		{"wsd", true},
 		{"PUML", false},
 		{"PlantUML", false},
+		{"zzz", false},
 	} {
 		t.Run(tt.language, func(t *testing.T) {
 			if got := IsPlantUMLLanguage(tt.language); got != tt.want {
