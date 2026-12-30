@@ -724,6 +724,9 @@ func TestServer_handleRender(t *testing.T) {
 			if got := resp.Header.Get("Content-Type"); tt.status == http.StatusOK && got != "image/svg+xml" {
 				t.Errorf("Content-Type = %q", got)
 			}
+			if got := resp.Header.Get("Content-Security-Policy"); tt.status == http.StatusOK && !strings.HasPrefix(got, "sandbox;") {
+				t.Errorf("Content-Security-Policy = %q", got)
+			}
 		})
 	}
 }

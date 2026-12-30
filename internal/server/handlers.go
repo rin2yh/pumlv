@@ -46,12 +46,13 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, srcErr.Error(), srcErr.status)
 		return
 	}
-	svg, err := s.renderer.Render(r.Context(), Diagram{Source: string(data), Root: entry.Source, Dir: filepath.Dir(entry.Path)})
+	svg, err := s.renderer.Render(r.Context(), Diagram{Source: string(data), Root: s.registry.includeRoot(entry), Dir: filepath.Dir(entry.Path)})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(svg)
 }

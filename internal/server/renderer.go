@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	puml "github.com/rin2yh/go-plantuml-wasm2go"
 )
@@ -40,5 +41,5 @@ func (r *Renderer) Render(ctx context.Context, d Diagram) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return engine.Render(d.Source)
+	return engine.Render(strings.ToValidUTF8(d.Source, "\uFFFD"))
 }

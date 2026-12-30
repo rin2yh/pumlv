@@ -165,6 +165,16 @@ func (r *Registry) lookup(path string) (FileEntry, bool) {
 	return entry, ok
 }
 
+func (r *Registry) includeRoot(entry FileEntry) string {
+	root := entry.Source
+	for _, s := range r.sources {
+		if s.isDir && containsPath(s.path, root) {
+			root = s.path
+		}
+	}
+	return root
+}
+
 func isSameTreeEntry(a, b FileEntry) bool {
 	return a.Path == b.Path && a.Rel == b.Rel && a.Name == b.Name && a.Source == b.Source &&
 		slices.EqualFunc(a.Diagrams, b.Diagrams, func(a, b MarkdownDiagram) bool { return a.Line == b.Line && a.Title == b.Title })
