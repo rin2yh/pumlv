@@ -382,3 +382,158 @@ func TestRegistryDirectoryScanNoticesEveryUpdate(t *testing.T) {
 		})
 	}
 }
+
+// A file source that has become a folder is not scanned.
+func TestRegistryAddPathIgnoresFolderInPlaceOfFileSource(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "a.puml")
+	writeRegistryFile(t, source)
+	r, err := NewRegistry([]string{source}, []string{".puml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	inner := filepath.Join(source, "inner.puml")
+	writeRegistryFile(t, inner)
+	changed, err := r.addPath(source, func(visited string) error {
+		t.Errorf("visited %s", visited)
+		return nil
+	})
+	if changed || err != nil {
+		t.Errorf("addPath = %v, %v; want false, nil", changed, err)
+	}
+	if r.Allowed(inner) {
+		t.Error("a file below the former file source was registered")
+	}
+}
+
+func TestRegistryDirectoryScanStopsWhenCanceled(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// below is what the folder holds besides the folder the scan is canceled in.
+		below       []string
+		wantVisited int
+	}{
+		{"with more to scan", []string{"b/x.puml", "c/y.puml"}, 2},
+		{"at the last folder", nil, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			r, err := NewRegistry([]string{dir}, []string{".puml"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			added := filepath.Join(dir, "added")
+			if err := os.Mkdir(added, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range tt.below {
+				writeRegistryFile(t, filepath.Join(added, filepath.FromSlash(name)))
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			visited := 0
+			changed, err := r.addPathContext(ctx, added, func(path string) error {
+				visited++
+				// Cancel in the last folder there is: "added" itself, or "b".
+				if visited == tt.wantVisited {
+					cancel()
+				}
+				return nil
+			})
+			if changed || !errors.Is(err, context.Canceled) {
+				t.Errorf("addPathContext = %v, %v; want false, context.Canceled", changed, err)
+			}
+			if visited != tt.wantVisited {
+				t.Errorf("visited %d folders, want %d", visited, tt.wantVisited)
+			}
+			if got := r.List(); len(got) != 0 {
+				t.Errorf("a canceled scan registered %v", got)
+			}
+		})
+	}
+}
+
+func TestRegistryDirectoryScanReportsUnreadableFolder(t *testing.T) {
+	dir := t.TempDir()
+	r, err := NewRegistry([]string{dir}, []string{".puml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := filepath.Join(dir, "added")
+	gone := filepath.Join(added, "gone")
+	writeRegistryFile(t, filepath.Join(added, "a.puml"))
+	writeRegistryFile(t, filepath.Join(gone, "b.puml"))
+	// The folder is removed after the scan has seen it and before it is read.
+	changed, err := r.addPath(added, func(path string) error {
+		if path == gone {
+			return os.RemoveAll(gone)
+		}
+		return nil
+	})
+	if changed || !errors.Is(err, os.ErrNotExist) || !strings.HasPrefix(err.Error(), "scan "+strconv.Quote(gone)+": ") {
+		t.Errorf("addPath = %v, %v; want false and the folder that could not be scanned", changed, err)
+	}
+	if got := r.List(); len(got) != 0 {
+		t.Errorf("a failed scan registered %v", got)
+	}
+}
+
+func TestRegistryDirectoryScanReportsChanges(t *testing.T) {
+	markdown := func(title string) []byte {
+		return []byte("```puml\ntitle " + title + "\nAlice -> Bob\n```\n")
+	}
+	dir := t.TempDir()
+	doc := filepath.Join(dir, "doc.md")
+	if err := os.WriteFile(doc, markdown("Before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Many unchanged files, so that the one change is not reported by chance.
+	for i := range 30 {
+		writeRegistryFile(t, filepath.Join(dir, fmt.Sprintf("kept%02d.puml", i)))
+	}
+	r, err := NewRegistry([]string{dir}, []string{".puml", ".md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	revision := r.revision
+	if changed, err := r.addPath(dir, nil); changed || err != nil {
+		t.Fatalf("nothing changed: addPath = %v, %v; want false, nil", changed, err)
+	}
+	// The Markdown file is published again for its sources, and that is all.
+	if r.revision != revision+1 {
+		t.Errorf("revision moved from %d to %d, want one step", revision, r.revision)
+	}
+	if err := os.Remove(doc); err != nil {
+		t.Fatal(err)
+	}
+	if !r.removePath(doc) {
+		t.Fatal("the Markdown file was not registered")
+	}
+	revision = r.revision
+	if changed, err := r.addPath(dir, nil); changed || err != nil {
+		t.Fatalf("only diagram files: addPath = %v, %v; want false, nil", changed, err)
+	}
+	if r.revision != revision {
+		t.Errorf("revision moved from %d to %d although nothing was published", revision, r.revision)
+	}
+
+	if err := os.WriteFile(doc, markdown("Before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := r.addPath(dir, nil); !changed || err != nil {
+		t.Fatalf("a new file: addPath = %v, %v; want true, nil", changed, err)
+	}
+	if err := os.WriteFile(doc, markdown("After"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := r.addPath(dir, nil); !changed || err != nil {
+		t.Fatalf("a new title: addPath = %v, %v; want true, nil", changed, err)
+	}
+	entry, ok := r.lookup(doc)
+	if !ok || len(entry.Diagrams) != 1 || entry.Diagrams[0].Title != "After" {
+		t.Errorf("lookup = %+v, %v; want the new title", entry, ok)
+	}
+}

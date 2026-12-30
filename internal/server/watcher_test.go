@@ -1133,3 +1133,15 @@ func TestWatcher_retryPaths(t *testing.T) {
 		assertNoTreeEvent(t, sub)
 	})
 }
+
+func TestWatcherIntervals(t *testing.T) {
+	for name, tt := range map[string]struct{ got, want time.Duration }{
+		"debounce":      {debounceInterval, 100 * time.Millisecond},
+		"first retry":   {watchRetryInterval, 100 * time.Millisecond},
+		"longest retry": {maxWatchRetryInterval, 5 * time.Second},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s interval = %v, want %v", name, tt.got, tt.want)
+		}
+	}
+}
