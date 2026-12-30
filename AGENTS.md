@@ -4,7 +4,7 @@ This document provides project guidance for AI coding agents working with **puml
 
 ## Project Overview
 
-pumlv is a Go HTTP server with an embedded React SPA, compiled into a single binary. Rendering runs entirely in the browser via plantuml/plantuml's TeaVM build (`plantuml.js` + `viz-global.js`) — no Java, no CheerpJ, no external server required.
+pumlv is a Go HTTP server with an embedded React SPA, compiled into a single binary. Rendering runs in the server via [go-plantuml-wasm2go](https://github.com/rin2yh/go-plantuml-wasm2go), PlantUML itself translated from Java to Go — no Java, no browser-side engine, no external server required.
 
 Go module: `github.com/rin2yh/pumlv`
 
@@ -39,31 +39,32 @@ verbs for function names go in `settings.custom.funcname.settings.verbs` in
 
 - `cmd/root.go` — CLI entry point (Cobra)
 - `internal/server/server.go` — net.Listen → http.Server, started under donegroup
-- `internal/server/handlers.go` — `/api/files`, `/api/file`, `/api/events`, SPA serving
+- `internal/server/handlers.go` — `/api/files`, `/api/file`, `/api/render`, `/api/events`, SPA serving
+- `internal/server/renderer.go` — SVG generation via go-plantuml-wasm2go; one engine per diagram, a few at a time
 - `internal/server/files.go` — file enumeration and whitelist (Registry); prevents directory traversal
 - `internal/server/watcher.go` — fsnotify + 100ms debounce → broadcast to Hub
 - `internal/server/hub.go` — SSE pub/sub
 
 **Frontend (Vite + React 19 + Tailwind v4):**
 
-- `internal/frontend/src/plantuml/renderer.ts` — SVG generation via plantuml.js (TeaVM) + viz-global.js (Graphviz/Viz.js)
-- `internal/frontend/scripts/vendor-plantuml-core.mjs` — copies `plantuml.js` + `viz-global.js` out of the `@plantuml/core` npm package (MIT flavor) and patches the 4096px dimension limit up to 65536px
+- `internal/frontend/src/plantuml/renderer.ts` — fetches the SVG of the selected diagram from `/api/render`
 - `internal/frontend/scripts/generate-frontend-credits.mjs` — generates `credits/frontend.txt` from the SPA's production npm dependencies
 - `internal/static/embed.go` — `//go:embed all:dist` bundles the frontend into the binary
 
 ## HTTP API
 
-Internal endpoints (browser ↔ server). `/api/file` enforces a whitelist to prevent directory traversal.
+Internal endpoints (browser ↔ server). `/api/file` and `/api/render` enforce a whitelist to prevent directory traversal.
 
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/api/files` | List watched files (`[{path, rel, name, source}]`) |
 | GET | `/api/file?path=...` | File source (text/plain) |
+| GET | `/api/render?path=...` | Rendered diagram (image/svg+xml); `line` selects a Markdown block as in `/api/file` |
 | GET | `/api/events` | SSE stream (`hello` / `changed` / `tree` events) |
 
 ## CI/CD
 
-Uses **octocov** for coverage reporting. **gomu** runs mutation testing on the lines a pull request changes in `cmd/` and `internal/`, and fails the `Mutation test` job below a mutation score of 75%; `gomu survivors` lists the mutants the tests did not catch. Releases automated via **tagpr** and **goreleaser**. `credits/` holds the bundled third-party license texts: `go.txt` and `frontend.txt` are generated, `vendored.txt` is hand-written.
+Uses **octocov** for coverage reporting. **gomu** runs mutation testing on the lines a pull request changes in `cmd/` and `internal/`, and fails the `Mutation test` job below a mutation score of 75%; `gomu survivors` lists the mutants the tests did not catch. Releases automated via **tagpr** and **goreleaser**. `credits/` holds the bundled third-party license texts: `go.txt` and `frontend.txt` are generated. `go.txt` includes the NOTICE of go-plantuml-wasm2go, which covers the PlantUML engine.
 
 ## Architecture Decision Records
 
