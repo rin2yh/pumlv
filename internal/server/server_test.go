@@ -13,40 +13,41 @@ import (
 	"github.com/k1LoW/donegroup"
 )
 
-func TestNewFillsDefaultHostAndBuildsRegistry(t *testing.T) {
-	dir := t.TempDir()
-	puml := filepath.Join(dir, "a.puml")
-	if err := os.WriteFile(puml, []byte("@startuml\n@enduml\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := donegroup.WithCancel(context.Background())
-	defer cancel()
+func TestNew(t *testing.T) {
+	t.Run("fills the default host and builds the Registry", func(t *testing.T) {
+		dir := t.TempDir()
+		puml := filepath.Join(dir, "a.puml")
+		if err := os.WriteFile(puml, []byte("@startuml\n@enduml\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := donegroup.WithCancel(context.Background())
+		defer cancel()
 
-	srv, err := New(ctx, Options{Paths: []string{dir}, Exts: []string{".puml"}})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	if srv.opts.Host != "127.0.0.1" {
-		t.Errorf("default host: got %q want 127.0.0.1", srv.opts.Host)
-	}
-	if srv.registry == nil || srv.watcher == nil || srv.hub == nil || srv.httpd == nil {
-		t.Errorf("expected all internal fields populated")
-	}
-	if got := len(srv.registry.List()); got != 1 {
-		t.Errorf("expected 1 registered file, got %d", got)
-	}
+		srv, err := New(ctx, Options{Paths: []string{dir}, Exts: []string{".puml"}})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		if srv.opts.Host != "127.0.0.1" {
+			t.Errorf("default host: got %q want 127.0.0.1", srv.opts.Host)
+		}
+		if srv.registry == nil || srv.watcher == nil || srv.hub == nil || srv.httpd == nil {
+			t.Errorf("expected all internal fields populated")
+		}
+		if got := len(srv.registry.List()); got != 1 {
+			t.Errorf("expected 1 registered file, got %d", got)
+		}
+	})
+	t.Run("returns an error for a missing path", func(t *testing.T) {
+		ctx, cancel := donegroup.WithCancel(context.Background())
+		defer cancel()
+		_, err := New(ctx, Options{Paths: []string{filepath.Join(t.TempDir(), "nope")}, Exts: []string{".puml"}})
+		if err == nil {
+			t.Fatal("expected error for missing path")
+		}
+	})
 }
 
-func TestNewReturnsErrorForMissingPath(t *testing.T) {
-	ctx, cancel := donegroup.WithCancel(context.Background())
-	defer cancel()
-	_, err := New(ctx, Options{Paths: []string{filepath.Join(t.TempDir(), "nope")}, Exts: []string{".puml"}})
-	if err == nil {
-		t.Fatal("expected error for missing path")
-	}
-}
-
-func TestServerStartAndShutdown(t *testing.T) {
+func TestServer_Start(t *testing.T) {
 	dir := t.TempDir()
 	puml := filepath.Join(dir, "a.puml")
 	if err := os.WriteFile(puml, []byte("@startuml\n@enduml\n"), 0o600); err != nil {
@@ -67,7 +68,6 @@ func TestServerStartAndShutdown(t *testing.T) {
 		t.Errorf("unexpected addr: %q", addr)
 	}
 
-	// /api/files should return the registered file.
 	resp, err := httpGetWithRetry(t, "http://"+addr+"/api/files", 2*time.Second)
 	if err != nil {
 		t.Fatalf("GET /api/files: %v", err)
@@ -89,7 +89,6 @@ func TestServerStartAndShutdown(t *testing.T) {
 		t.Fatalf("Wait: %v", err)
 	}
 
-	// After shutdown the server should refuse new connections.
 	client := &http.Client{Timeout: 200 * time.Millisecond}
 	if _, err := client.Get("http://" + addr + "/api/files"); err == nil {
 		t.Error("expected connection to fail after shutdown")

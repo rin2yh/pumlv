@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestHubBroadcastsToAllSubscribers(t *testing.T) {
+func TestHub_Broadcast(t *testing.T) {
 	h := NewHub()
 	defer h.Close()
 
@@ -26,7 +26,7 @@ func TestHubBroadcastsToAllSubscribers(t *testing.T) {
 	}
 }
 
-func TestHubUnsubscribeClosesChannel(t *testing.T) {
+func TestHub_Unsubscribe(t *testing.T) {
 	h := NewHub()
 	defer h.Close()
 
@@ -37,14 +37,13 @@ func TestHubUnsubscribeClosesChannel(t *testing.T) {
 	}
 }
 
-func TestHubCloseClosesAllSubscribers(t *testing.T) {
+func TestHub_Close(t *testing.T) {
 	h := NewHub()
 	ch := h.Subscribe()
 	h.Close()
 	if _, ok := <-ch; ok {
 		t.Error("expected channel to be closed after Hub.Close")
 	}
-	// Subscribing after Close yields an already-closed channel.
 	ch2 := h.Subscribe()
 	if _, ok := <-ch2; ok {
 		t.Error("expected post-close subscribe to be a closed channel")

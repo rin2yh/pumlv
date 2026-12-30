@@ -96,7 +96,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	client := s.hub.Subscribe()
 	defer s.hub.Unsubscribe(client)
 
-	// Initial hello so the client can flag the connection as open.
 	if _, err := fmt.Fprintf(w, "event: hello\ndata: {}\n\n"); err != nil {
 		return
 	}
@@ -138,10 +137,6 @@ func (s *Server) handleStatic() http.Handler {
 				fileServer.ServeHTTP(w, r)
 				return
 			}
-			// Asset-like requests (anything with an extension) must 404
-			// instead of falling through to the SPA's index.html — otherwise
-			// the browser would parse HTML as JS / SVG / image and produce
-			// confusing failures downstream.
 			if filepath.Ext(path) != "" {
 				http.NotFound(w, r)
 				return

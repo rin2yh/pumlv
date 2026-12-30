@@ -12,15 +12,9 @@ import (
 
 //go:generate sh -c "go tool gocredits . > credits/go.txt"
 
-// go.txt and frontend.txt are generated from Go package dependencies and the
-// SPA's npm dependencies, respectively. vendored.txt is hand-written because
-// it carries the modification notice for the patched PlantUML engine.
-//
 //go:embed credits
 var creditsFS embed.FS
 
-// readCredits concatenates credits/ in filename order. Errors are impossible:
-// the tree is embedded at build time.
 func readCredits() string {
 	entries, err := creditsFS.ReadDir("credits")
 	if err != nil {

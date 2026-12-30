@@ -30,7 +30,6 @@ type pendingChange struct {
 	op    fsnotify.Op
 }
 
-// Watcher observes the registered sources and emits events through the hub.
 type Watcher struct {
 	registry *Registry
 	hub      *Hub
@@ -48,7 +47,6 @@ type Watcher struct {
 	started  bool
 }
 
-// NewWatcher creates a Watcher and registers every source root on the underlying fsnotify watcher.
 func NewWatcher(reg *Registry, hub *Hub) (*Watcher, error) {
 	fsw, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -91,7 +89,6 @@ func (w *Watcher) addSource(s sourceRoot) error {
 	return w.addWatch(filepath.Dir(s.path))
 }
 
-// Start launches the watch loop under the donegroup.
 func (w *Watcher) Start(ctx context.Context) error {
 	w.mu.Lock()
 	if w.closed {
@@ -175,8 +172,6 @@ func (w *Watcher) handleEvent(event fsnotify.Event) {
 	}
 }
 
-// registerPath retries only the failed path. Existing watches are safe to add
-// again; the Registry commits the subtree only after the whole attempt succeeds.
 func (w *Watcher) registerPath(path string) (bool, error) {
 	w.mu.Lock()
 	if w.running[path] {
@@ -215,7 +210,6 @@ func (w *Watcher) registerPath(path string) (bool, error) {
 	return false, err
 }
 
-// Repeated failures stay pending at a capped interval until success, removal or Close.
 func (w *Watcher) retryPaths(now time.Time) {
 	w.mu.Lock()
 	var paths []string
@@ -229,7 +223,7 @@ func (w *Watcher) retryPaths(now time.Time) {
 		changed, err := w.registerPath(path)
 		if err != nil {
 			continue
-		} // registerPath records the cause and schedules another attempt.
+		}
 		if changed {
 			w.hub.Broadcast(Event{Name: "tree", Data: map[string]any{}})
 		}
@@ -253,7 +247,6 @@ func (w *Watcher) debounce(event fsnotify.Event) {
 	change := &pendingChange{op: event.Op}
 	change.timer = time.AfterFunc(debounceInterval, func() {
 		w.mu.Lock()
-		// A stopped timer may already be running. Only the latest callback may apply the change.
 		if w.pending[path] != change {
 			w.mu.Unlock()
 			return
@@ -270,8 +263,6 @@ func (w *Watcher) debounce(event fsnotify.Event) {
 				w.hub.Broadcast(Event{Name: "tree", Data: map[string]any{}})
 			}
 		}
-		// A newly eligible file may still be selected while the tree reloads.
-		// Its source update is independent of the membership notification.
 		if w.registry.Allowed(path) {
 			w.hub.Broadcast(Event{Name: "changed", Data: map[string]string{"path": path}})
 		}
@@ -279,8 +270,6 @@ func (w *Watcher) debounce(event fsnotify.Event) {
 	w.pending[path] = change
 }
 
-// Close cancels recovery, closes fsnotify, and waits for registrations to finish.
-// An in-flight filesystem read must return before its canceled attempt can exit.
 func (w *Watcher) Close() error {
 	w.mu.Lock()
 	w.closed = true
