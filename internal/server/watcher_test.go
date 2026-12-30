@@ -641,18 +641,14 @@ func TestWatcher_handleEvent(t *testing.T) {
 		const diagram = "```puml\nAlice -> Bob\n```"
 		for _, tt := range []struct {
 			name, before, after string
-			getEvents           func(string) []Event
+			wantEvents          []string
 			wantAllowed         bool
 		}{
-			{"edit title", diagram, "```puml\ntitle Changed\nAlice -> Bob\n```", func(path string) []Event {
-				return []Event{{Name: "tree", Data: map[string]any{}}, {Name: "changed", Data: map[string]string{"path": path}}}
-			}, true},
-			{"edit diagram", diagram, "```puml\nBob -> Alice\n```", func(path string) []Event { return []Event{{Name: "changed", Data: map[string]string{"path": path}}} }, true},
-			{"add diagram", "# Notes", diagram, func(path string) []Event {
-				return []Event{{Name: "tree", Data: map[string]any{}}, {Name: "changed", Data: map[string]string{"path": path}}}
-			}, true},
-			{"remove diagram", diagram, "# Notes", func(string) []Event { return []Event{{Name: "tree", Data: map[string]any{}}} }, false},
-			{"edit notes", "# Notes", "# More notes", func(string) []Event { return nil }, false},
+			{"edit title", diagram, "```puml\ntitle Changed\nAlice -> Bob\n```", []string{"tree", "changed"}, true},
+			{"edit diagram", diagram, "```puml\nBob -> Alice\n```", []string{"changed"}, true},
+			{"add diagram", "# Notes", diagram, []string{"tree", "changed"}, true},
+			{"remove diagram", diagram, "# Notes", []string{"tree"}, false},
+			{"edit notes", "# Notes", "# More notes", nil, false},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				dir := t.TempDir()
@@ -699,7 +695,9 @@ func TestWatcher_handleEvent(t *testing.T) {
 				case <-time.After(2 * time.Second):
 					t.Fatal("write was not processed")
 				}
-				for _, want := range tt.getEvents(path) {
+				data := map[string]any{"tree": map[string]any{}, "changed": map[string]string{"path": path}}
+				for _, name := range tt.wantEvents {
+					want := Event{Name: name, Data: data[name]}
 					select {
 					case ev := <-sub:
 						if !reflect.DeepEqual(ev, want) {
@@ -1637,14 +1635,28 @@ func TestWatcher_registerPath(t *testing.T) {
 		}
 	})
 	t.Run("schedules no retry once the watcher stops", func(t *testing.T) {
-		stops := map[string]func(*Watcher){"canceled": func(w *Watcher) { w.cancel() }, "closed": func(w *Watcher) { w.mu.Lock(); w.closed = true; w.mu.Unlock() }}
-		for name, stop := range stops {
-			t.Run(name, func(t *testing.T) {
+		for _, tt := range []struct {
+			name    string
+			cancels int
+			closed  bool
+		}{
+			{"canceled", 1, false},
+			{"closed", 0, true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
 				logged := captureLog(t)
 				w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
 				added := filepath.Join(w.registry.sources[0].path, "added")
 				writeRegistryFile(t, filepath.Join(added, "a.puml"))
-				w.addWatch = func(string) error { stop(w); return os.ErrPermission }
+				w.addWatch = func(string) error {
+					for range tt.cancels {
+						w.cancel()
+					}
+					w.mu.Lock()
+					defer w.mu.Unlock()
+					w.closed = tt.closed
+					return os.ErrPermission
+				}
 				changed, err := w.registerPath(added)
 				if changed || err == nil {
 					t.Errorf("registerPath = %v, %v; want false and an error", changed, err)

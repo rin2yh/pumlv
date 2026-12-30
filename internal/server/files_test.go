@@ -125,18 +125,19 @@ func TestRegistry_Refresh(t *testing.T) {
 	})
 	t.Run("refreshes Markdown visibility", func(t *testing.T) {
 		for _, tt := range []struct {
-			name     string
-			getInput func(string) string
+			name  string
+			input string
 		}{
-			{"directory input", filepath.Dir},
-			{"single file input", func(path string) string { return path }},
+			{"directory input", "."},
+			{"single file input", "diagram.MD"},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
-				path := filepath.Join(t.TempDir(), "diagram.MD")
+				dir := t.TempDir()
+				path := filepath.Join(dir, "diagram.MD")
 				if err := os.WriteFile(path, []byte("# Notes"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				reg, err := NewRegistry([]string{tt.getInput(path)}, []string{".md"})
+				reg, err := NewRegistry([]string{filepath.Join(dir, tt.input)}, []string{".md"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -783,26 +784,15 @@ func TestRegistry_addPath(t *testing.T) {
 	})
 
 	t.Run("directory scan notices every update", func(t *testing.T) {
-		for name, update := range map[string]func(t *testing.T, r *Registry, path string){
-			"refresh": func(t *testing.T, r *Registry, _ string) {
-				if err := r.Refresh(); err != nil {
-					t.Error(err)
-				}
-			},
-			"refresh and removal": func(t *testing.T, r *Registry, path string) {
-				if err := r.Refresh(); err != nil {
-					t.Error(err)
-				}
-				r.removePath(path + ".gone")
-			},
-			"update and removal": func(t *testing.T, r *Registry, path string) {
-				if _, err := r.Update(path); err != nil {
-					t.Error(err)
-				}
-				r.removePath(path + ".gone")
-			},
+		for _, tt := range []struct {
+			name                         string
+			refreshes, updates, removals int
+		}{
+			{"refresh", 1, 0, 0},
+			{"refresh and removal", 1, 0, 1},
+			{"update and removal", 0, 1, 1},
 		} {
-			t.Run(name, func(t *testing.T) {
+			t.Run(tt.name, func(t *testing.T) {
 				dir := t.TempDir()
 				r, err := NewRegistry([]string{dir}, []string{".puml"})
 				if err != nil {
@@ -811,7 +801,19 @@ func TestRegistry_addPath(t *testing.T) {
 				added := filepath.Join(dir, "added", "a.puml")
 				writeRegistryFile(t, added)
 				changed, err := r.addPath(filepath.Dir(added), func(string) error {
-					update(t, r, filepath.Join(dir, "other.puml"))
+					for range tt.refreshes {
+						if err := r.Refresh(); err != nil {
+							t.Error(err)
+						}
+					}
+					for range tt.updates {
+						if _, err := r.Update(filepath.Join(dir, "other.puml")); err != nil {
+							t.Error(err)
+						}
+					}
+					for range tt.removals {
+						r.removePath(filepath.Join(dir, "other.puml.gone"))
+					}
 					return nil
 				})
 				if changed || err == nil || !strings.Contains(err.Error(), "retry required") {
@@ -1011,19 +1013,22 @@ func TestRegistry_addPathContext(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		for name, add := range map[string]func() (bool, error){
-			"updatePath":     func() (bool, error) { return r.updatePath(ctx, path) },
-			"addPathContext": func() (bool, error) { return r.addPathContext(ctx, path, nil) },
+		updated, updateErr := r.updatePath(ctx, path)
+		added, addErr := r.addPathContext(ctx, path, nil)
+		for _, got := range []struct {
+			name    string
+			changed bool
+			err     error
+		}{
+			{"updatePath", updated, updateErr},
+			{"addPathContext", added, addErr},
 		} {
-			t.Run(name, func(t *testing.T) {
-				changed, err := add()
-				if changed || !errors.Is(err, context.Canceled) {
-					t.Errorf("got %v, %v; want false, context.Canceled", changed, err)
-				}
-				if r.Allowed(path) {
-					t.Error("the file was registered although the context was canceled")
-				}
-			})
+			if got.changed || !errors.Is(got.err, context.Canceled) {
+				t.Errorf("%s = %v, %v; want false, context.Canceled", got.name, got.changed, got.err)
+			}
+		}
+		if r.Allowed(path) {
+			t.Error("the file was registered although the context was canceled")
 		}
 	})
 
@@ -1074,45 +1079,37 @@ func TestRegistry_addPathContext(t *testing.T) {
 }
 
 func Test_isSameTreeEntry(t *testing.T) {
-	base := FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: []MarkdownDiagram{{Line: 5, Title: "m", Source: []byte("a")}}}
+	diagrams := []MarkdownDiagram{{Line: 5, Title: "m", Source: []byte("a")}}
+	base := FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: diagrams}
 	for _, tt := range []struct {
-		name   string
-		change func(*FileEntry)
-		want   bool
+		name  string
+		other FileEntry
+		want  bool
 	}{
-		{"identical", func(*FileEntry) {}, true},
-		{"diagram source edited", func(e *FileEntry) { e.Diagrams[0].Source = []byte("b") }, true},
-		{"path before", func(e *FileEntry) { e.Path = "/a" }, false},
-		{"path after", func(e *FileEntry) { e.Path = "/z" }, false},
-		{"rel before", func(e *FileEntry) { e.Rel = "a" }, false},
-		{"rel after", func(e *FileEntry) { e.Rel = "z" }, false},
-		{"name before", func(e *FileEntry) { e.Name = "a" }, false},
-		{"name after", func(e *FileEntry) { e.Name = "z" }, false},
-		{"source before", func(e *FileEntry) { e.Source = "/a" }, false},
-		{"source after", func(e *FileEntry) { e.Source = "/z" }, false},
-		{"diagram line before", func(e *FileEntry) { e.Diagrams[0].Line = 4 }, false},
-		{"diagram line after", func(e *FileEntry) { e.Diagrams[0].Line = 6 }, false},
-		{"diagram title before", func(e *FileEntry) { e.Diagrams[0].Title = "a" }, false},
-		{"diagram title after", func(e *FileEntry) { e.Diagrams[0].Title = "z" }, false},
-		{"diagram added", func(e *FileEntry) { e.Diagrams = append(e.Diagrams, MarkdownDiagram{Line: 9}) }, false},
-		{"diagrams removed", func(e *FileEntry) { e.Diagrams = nil }, false},
-		{"everything but the diagrams", func(e *FileEntry) {
-			*e = FileEntry{Path: "/z", Rel: "z", Name: "z", Source: "/z", Diagrams: e.Diagrams}
-		}, false},
-		{"everything but the name", func(e *FileEntry) {
-			*e = FileEntry{Path: "/z", Rel: "z", Name: e.Name, Source: "/z"}
-		}, false},
-		{"everything but the source", func(e *FileEntry) {
-			*e = FileEntry{Path: "/z", Rel: "z", Name: "z", Source: e.Source}
-		}, false},
-		{"path and rel", func(e *FileEntry) { e.Path, e.Rel = "/z", "z" }, false},
-		{"rel and name", func(e *FileEntry) { e.Rel, e.Name = "z", "z" }, false},
+		{"identical", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: []MarkdownDiagram{{Line: 5, Title: "m", Source: []byte("a")}}}, true},
+		{"diagram source edited", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: []MarkdownDiagram{{Line: 5, Title: "m", Source: []byte("b")}}}, true},
+		{"path before", FileEntry{Path: "/a", Rel: "m", Name: "m", Source: "/m", Diagrams: diagrams}, false},
+		{"path after", FileEntry{Path: "/z", Rel: "m", Name: "m", Source: "/m", Diagrams: diagrams}, false},
+		{"rel before", FileEntry{Path: "/m/p", Rel: "a", Name: "m", Source: "/m", Diagrams: diagrams}, false},
+		{"rel after", FileEntry{Path: "/m/p", Rel: "z", Name: "m", Source: "/m", Diagrams: diagrams}, false},
+		{"name before", FileEntry{Path: "/m/p", Rel: "m", Name: "a", Source: "/m", Diagrams: diagrams}, false},
+		{"name after", FileEntry{Path: "/m/p", Rel: "m", Name: "z", Source: "/m", Diagrams: diagrams}, false},
+		{"source before", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/a", Diagrams: diagrams}, false},
+		{"source after", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/z", Diagrams: diagrams}, false},
+		{"diagram line before", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: []MarkdownDiagram{{Line: 4, Title: "m", Source: []byte("a")}}}, false},
+		{"diagram line after", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: []MarkdownDiagram{{Line: 6, Title: "m", Source: []byte("a")}}}, false},
+		{"diagram title before", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: []MarkdownDiagram{{Line: 5, Title: "a", Source: []byte("a")}}}, false},
+		{"diagram title after", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: []MarkdownDiagram{{Line: 5, Title: "z", Source: []byte("a")}}}, false},
+		{"diagram added", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m", Diagrams: []MarkdownDiagram{{Line: 5, Title: "m", Source: []byte("a")}, {Line: 9}}}, false},
+		{"diagrams removed", FileEntry{Path: "/m/p", Rel: "m", Name: "m", Source: "/m"}, false},
+		{"everything but the diagrams", FileEntry{Path: "/z", Rel: "z", Name: "z", Source: "/z", Diagrams: diagrams}, false},
+		{"everything but the name", FileEntry{Path: "/z", Rel: "z", Name: "m", Source: "/z"}, false},
+		{"everything but the source", FileEntry{Path: "/z", Rel: "z", Name: "z", Source: "/m"}, false},
+		{"path and rel", FileEntry{Path: "/z", Rel: "z", Name: "m", Source: "/m", Diagrams: diagrams}, false},
+		{"rel and name", FileEntry{Path: "/m/p", Rel: "z", Name: "z", Source: "/m", Diagrams: diagrams}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			other := base
-			other.Diagrams = append([]MarkdownDiagram(nil), base.Diagrams...)
-			tt.change(&other)
-			for _, pair := range [][2]FileEntry{{base, other}, {other, base}} {
+			for _, pair := range [][2]FileEntry{{base, tt.other}, {tt.other, base}} {
 				if got := isSameTreeEntry(pair[0], pair[1]); got != tt.want {
 					t.Errorf("isSameTreeEntry(%+v, %+v) = %v, want %v", pair[0], pair[1], got, tt.want)
 				}

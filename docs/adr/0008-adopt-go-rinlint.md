@@ -6,7 +6,7 @@
 
 ## Decision（決定）
 
-`.custom-gcl.yml` にgo-rinlintの全リンター（`funcname`・`mimicmock`・`nocomment`・`onelinetestdata`・`onetest`・`structsize`・`tabletest`・`testpair`）を並べ、`make lint-backend` は `golangci-lint custom` で作った `bin/golangci-lint-custom` を実行する。`.custom-gcl.yml` の `version` は `.golangci-lint-version` と揃える。
+`.custom-gcl.yml` にgo-rinlintの全リンター（`funcname`・`mimicmock`・`nocomment`・`nofuncdata`・`onelinetestdata`・`onetest`・`structsize`・`tabletest`・`testpair`）を並べ、`make lint-backend` は `golangci-lint custom` で作った `bin/golangci-lint-custom` を実行する。`.custom-gcl.yml` の `version` は `.golangci-lint-version` と揃える。
 
 - コードコメントは `//go:` ディレクティブと `//nolint` だけにし、判断の理由は `docs/adr/` に残す。
 - テストは `x.go` の隣の `x_test.go` に置き、関数・メソッドごとに1つのテスト関数（`TestFunc`・`Test_func`・`TestType_Method`）へまとめる。場合分けはサブテストかテーブルで書く。ベンチマークも同じファイルに置く。
