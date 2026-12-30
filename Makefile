@@ -48,7 +48,7 @@ lint-backend: fmt-check-backend $(GOLANGCI_LINT)
 	$(GOLANGCI_LINT) run --timeout=5m
 
 $(GOLANGCI_LINT): .custom-gcl.yml .golangci-lint-version
-	GOTOOLCHAIN=auto golangci-lint custom
+	golangci-lint custom
 
 fmt: fmt-frontend fmt-backend
 

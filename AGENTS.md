@@ -10,7 +10,7 @@ Go module: `github.com/rin2yh/pumlv`
 
 ## Key Requirements
 
-- Go 1.25+
+- Go 1.27.5+
 - Node.js 22+
 - pnpm 9+
 
