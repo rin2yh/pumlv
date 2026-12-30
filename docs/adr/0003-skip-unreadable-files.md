@@ -1,4 +1,4 @@
-# ADR 0001: 読み取り不能なMarkdownファイルをRegistryから除外する
+# ADR 0003: 読み取り不能なMarkdownファイルをRegistryから除外する
 
 ## Context（背景）
 
