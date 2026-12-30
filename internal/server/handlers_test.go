@@ -2,9 +2,11 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rin2yh/pumlv/internal/static"
 )
 
 func closeResponseBody(t *testing.T, resp *http.Response) {
@@ -330,6 +334,79 @@ func TestServer_handleFile(t *testing.T) {
 			t.Fatal("deleted file remains listed")
 		}
 	})
+	t.Run("explains each refusal", func(t *testing.T) {
+		dir := t.TempDir()
+		md := filepath.Join(dir, "in.md")
+		if err := os.WriteFile(md, []byte("```puml\nAlice -> Bob\n```\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(t.TempDir(), "out.md")
+		if err := os.WriteFile(outside, []byte("```puml\nAlice -> Bob\n```\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, ts := newTestServer(t, []string{dir}, []string{".md"})
+		for _, tt := range []struct {
+			name   string
+			query  string
+			status int
+			body   string
+		}{
+			{"no path", "", http.StatusBadRequest, "path is required\n"},
+			{"unregistered path", "?path=" + url.QueryEscape(outside), http.StatusForbidden, "file not allowed\n"},
+			{"line zero", "?path=" + url.QueryEscape(md) + "&line=0", http.StatusBadRequest, "invalid diagram line\n"},
+			{"line without a block", "?path=" + url.QueryEscape(md) + "&line=2", http.StatusNotFound, "PlantUML block not found\n"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				resp, err := http.Get(ts.URL + "/api/file" + tt.query)
+				if err != nil {
+					t.Fatal(err)
+				}
+				closeResponseBody(t, resp)
+				body, _ := io.ReadAll(resp.Body)
+				if resp.StatusCode != tt.status || string(body) != tt.body {
+					t.Errorf("status %d, body %q; want %d, %q", resp.StatusCode, body, tt.status, tt.body)
+				}
+			})
+		}
+	})
+	t.Run("serves a diagram that looks like HTML as plain text", func(t *testing.T) {
+		puml := filepath.Join(t.TempDir(), "page.puml")
+		if err := os.WriteFile(puml, []byte("<html><body>\n@startuml\n@enduml\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, ts := newTestServer(t, []string{puml}, []string{".puml"})
+		resp, err := http.Get(ts.URL + "/api/file?path=" + url.QueryEscape(puml))
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeResponseBody(t, resp)
+		if got, want := resp.Header.Get("Content-Type"), "text/plain; charset=utf-8"; got != want {
+			t.Errorf("Content-Type = %q, want %q", got, want)
+		}
+	})
+	t.Run("reports a path that cannot be made absolute", func(t *testing.T) {
+		_, ts := newTestServer(t, []string{t.TempDir()}, []string{".puml"})
+		gone := filepath.Join(t.TempDir(), "gone")
+		if err := os.Mkdir(gone, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(gone)
+		if err := os.Remove(gone); err != nil {
+			t.Skip(err)
+		}
+		if _, err := os.Getwd(); err == nil {
+			t.Skip("the working directory is known although it was removed")
+		}
+		resp, err := http.Get(ts.URL + "/api/file?path=a.puml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeResponseBody(t, resp)
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusBadRequest || len(body) == 0 {
+			t.Errorf("status %d, body %q; want 400 and the reason", resp.StatusCode, body)
+		}
+	})
 }
 
 func TestServer_handleEvents(t *testing.T) {
@@ -355,6 +432,156 @@ func TestServer_handleEvents(t *testing.T) {
 	gotChanged := waitForEvent(t, br, sseEventWait{name: "changed", timeout: 2 * time.Second})
 	if !gotChanged {
 		t.Fatal("did not receive changed event")
+	}
+
+	t.Run("sets the headers of an event stream and unsubscribes", func(t *testing.T) {
+		s, _ := newTestServer(t, []string{t.TempDir()}, []string{".puml"})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		rec := httptest.NewRecorder()
+		s.handleEvents(rec, httptest.NewRequest(http.MethodGet, "/api/events", nil).WithContext(ctx))
+		want := http.Header{"Content-Type": {"text/event-stream"}, "Cache-Control": {"no-cache"}, "Connection": {"keep-alive"}, "X-Accel-Buffering": {"no"}}
+		if got := rec.Header(); !reflect.DeepEqual(got, want) {
+			t.Errorf("headers = %v, want %v", got, want)
+		}
+		if got, want := rec.Body.String(), "event: hello\ndata: {}\n\n"; got != want {
+			t.Errorf("body = %q, want %q", got, want)
+		}
+		s.hub.mu.Lock()
+		clients := len(s.hub.clients)
+		s.hub.mu.Unlock()
+		if clients != 0 {
+			t.Errorf("%d subscribers remain after the request ended", clients)
+		}
+	})
+	t.Run("refuses a writer that cannot stream", func(t *testing.T) {
+		s, _ := newTestServer(t, []string{t.TempDir()}, []string{".puml"})
+		w := &plainWriter{header: http.Header{}}
+		s.handleEvents(w, httptest.NewRequest(http.MethodGet, "/api/events", nil))
+		if w.status != http.StatusInternalServerError || w.body.String() != "streaming unsupported\n" {
+			t.Errorf("status %d, body %q; want 500, %q", w.status, w.body.String(), "streaming unsupported\n")
+		}
+	})
+	t.Run("stops when the hello cannot be written", func(t *testing.T) {
+		s, _ := newTestServer(t, []string{t.TempDir()}, []string{".puml"})
+		w := &streamWriter{header: http.Header{}, failFrom: 1}
+		if !eventsReturn(t, func(r *http.Request) { s.handleEvents(w, r) }, nil) {
+			t.Fatal("the handler kept running")
+		}
+		if w.flushes != 0 {
+			t.Errorf("flushed %d times after the failed write", w.flushes)
+		}
+	})
+	t.Run("stops when the hub closes", func(t *testing.T) {
+		s, _ := newTestServer(t, []string{t.TempDir()}, []string{".puml"})
+		s.hub.Close()
+		w := &streamWriter{header: http.Header{}}
+		if !eventsReturn(t, func(r *http.Request) { s.handleEvents(w, r) }, nil) {
+			t.Fatal("the handler kept running")
+		}
+		if w.writes != 1 {
+			t.Errorf("wrote %d times, want only the hello", w.writes)
+		}
+	})
+	t.Run("stops when an event cannot be written", func(t *testing.T) {
+		s, _ := newTestServer(t, []string{t.TempDir()}, []string{".puml"})
+		w := &streamWriter{header: http.Header{}, failFrom: 2}
+		broadcast := func() {
+			for range 200 {
+				s.hub.mu.Lock()
+				clients := len(s.hub.clients)
+				s.hub.mu.Unlock()
+				if clients == 1 {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			s.hub.Broadcast(Event{Name: "changed", Data: 1})
+		}
+		if !eventsReturn(t, func(r *http.Request) { s.handleEvents(w, r) }, broadcast) {
+			t.Fatal("the handler kept running")
+		}
+	})
+	t.Run("skips an event that cannot be encoded and keeps streaming", func(t *testing.T) {
+		s, ts := newTestServer(t, []string{t.TempDir()}, []string{".puml"})
+		resp, err := http.Get(ts.URL + "/api/events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeResponseBody(t, resp)
+		br := bufio.NewReader(resp.Body)
+		if !waitForEvent(t, br, sseEventWait{name: "hello", timeout: 2 * time.Second}) {
+			t.Fatal("did not receive hello event")
+		}
+		s.hub.Broadcast(Event{Name: "broken", Data: make(chan int)})
+		s.hub.Broadcast(Event{Name: "first", Data: 1})
+		s.hub.Broadcast(Event{Name: "second", Data: 2})
+		var got strings.Builder
+		for range 8 {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				t.Fatalf("the stream ended after %q: %v", got.String(), err)
+			}
+			got.WriteString(line)
+		}
+		if want := "data: {}\n\nevent: first\ndata: 1\n\nevent: second\ndata: 2\n\n"; got.String() != want {
+			t.Errorf("stream = %q, want %q", got.String(), want)
+		}
+	})
+}
+
+type plainWriter struct {
+	header http.Header
+	status int
+	body   strings.Builder
+}
+
+func (w *plainWriter) Header() http.Header { return w.header }
+
+func (w *plainWriter) WriteHeader(status int) { w.status = status }
+
+func (w *plainWriter) Write(p []byte) (int, error) { return w.body.Write(p) }
+
+type streamWriter struct {
+	header   http.Header
+	failFrom int
+	writes   int
+	flushes  int
+}
+
+func (w *streamWriter) Header() http.Header { return w.header }
+
+func (w *streamWriter) WriteHeader(int) {}
+
+func (w *streamWriter) Flush() { w.flushes++ }
+
+func (w *streamWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.failFrom > 0 && w.writes >= w.failFrom {
+		return 0, errors.New("connection lost")
+	}
+	return len(p), nil
+}
+
+func eventsReturn(t *testing.T, handle func(*http.Request), whileOpen func()) bool {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handle(httptest.NewRequest(http.MethodGet, "/api/events", nil).WithContext(ctx))
+	}()
+	if whileOpen != nil {
+		whileOpen()
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(2 * time.Second):
+		cancel()
+		<-done
+		return false
 	}
 }
 
@@ -422,6 +649,32 @@ func TestServer_handleStatic(t *testing.T) {
 			}
 		})
 	}
+	t.Run("serves an embedded asset", func(t *testing.T) {
+		var asset string
+		err := fs.WalkDir(static.Frontend, "dist", func(path string, d fs.DirEntry, err error) error {
+			if err == nil && asset == "" && !d.IsDir() && filepath.Ext(path) != "" && d.Name() != "index.html" {
+				asset = path
+			}
+			return err
+		})
+		if err != nil || asset == "" {
+			t.Fatalf("no embedded asset to request: %v", err)
+		}
+		want, err := static.Frontend.ReadFile(asset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ts := newTestServer(t, []string{t.TempDir()}, []string{".puml"})
+		resp, err := http.Get(ts.URL + strings.TrimPrefix(asset, "dist"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeResponseBody(t, resp)
+		got, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK || string(got) != string(want) {
+			t.Errorf("GET %s: status %d and %d bytes, want 200 and the %d embedded bytes", asset, resp.StatusCode, len(got), len(want))
+		}
+	})
 }
 
 func TestServer_handleRender(t *testing.T) {

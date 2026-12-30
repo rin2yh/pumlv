@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -63,6 +64,115 @@ func recv(t *testing.T, ch chan Event, want watcherEventWait) (Event, bool) {
 		case <-deadline:
 			return Event{}, false
 		}
+	}
+}
+
+func newIdleWatcher(t *testing.T, path string, exts []string) *Watcher {
+	t.Helper()
+	reg, err := NewRegistry([]string{path}, exts)
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	w, err := NewWatcher(reg, NewHub())
+	if err != nil {
+		t.Fatalf("NewWatcher: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = w.Close()
+		w.hub.Close()
+	})
+	return w
+}
+
+func pendingPaths(w *Watcher) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var paths []string
+	for path := range w.pending {
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func retryDelays(w *Watcher) map[string]time.Duration {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delays := map[string]time.Duration{}
+	for path, retry := range w.retries {
+		delays[path] = retry.delay
+	}
+	return delays
+}
+
+func nextEvent(t *testing.T, ch chan Event) string {
+	t.Helper()
+	select {
+	case ev := <-ch:
+		return ev.Name
+	case <-time.After(2 * time.Second):
+		return ""
+	}
+}
+
+type syncBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
+func TestNewWatcher(t *testing.T) {
+	t.Run("fails when a source cannot be watched", func(t *testing.T) {
+		folder := filepath.Join(t.TempDir(), "folder")
+		writeRegistryFile(t, filepath.Join(folder, "a.puml"))
+		reg, err := NewRegistry([]string{filepath.Join(folder, "a.puml")}, []string{".puml"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(folder); err != nil {
+			t.Fatal(err)
+		}
+		if w, err := NewWatcher(reg, NewHub()); err == nil || w != nil {
+			t.Errorf("NewWatcher = %v, %v; want no watcher and an error", w, err)
+		}
+	})
+}
+
+func TestWatcher_addSource(t *testing.T) {
+	root := t.TempDir()
+	writeRegistryFile(t, filepath.Join(root, "a.puml"))
+	writeRegistryFile(t, filepath.Join(root, "sub", "b.puml"))
+	w := newIdleWatcher(t, root, []string{".puml"})
+	var watched []string
+	w.addWatch = func(path string) error { watched = append(watched, path); return nil }
+	for _, tt := range []struct {
+		name   string
+		source sourceRoot
+		want   []string
+	}{
+		{"directory", sourceRoot{path: root, isDir: true}, []string{root, filepath.Join(root, "sub")}},
+		{"file", sourceRoot{path: filepath.Join(root, "a.puml")}, []string{root}},
+		{"missing directory", sourceRoot{path: filepath.Join(root, "missing"), isDir: true}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			watched = nil
+			if err := w.addSource(tt.source); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(watched, tt.want) {
+				t.Errorf("watched %v, want %v", watched, tt.want)
+			}
+		})
 	}
 }
 
@@ -338,6 +448,57 @@ func TestWatcher_Start(t *testing.T) {
 		}
 		assertNoTreeEvent(t, sub)
 	})
+	t.Run("refuses to start after Close", func(t *testing.T) {
+		w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := donegroup.WithCancel(context.Background())
+		defer cancel()
+		if err := w.Start(ctx); !errors.Is(err, fsnotify.ErrClosed) {
+			t.Errorf("Start = %v, want %v", err, fsnotify.ErrClosed)
+		}
+		_ = w.Close()
+	})
+	t.Run("starting twice is harmless", func(t *testing.T) {
+		w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+		ctx, cancel := donegroup.WithCancel(context.Background())
+		defer cancel()
+		for range 2 {
+			if err := w.Start(ctx); err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	t.Run("cancels its context when the watch loop ends", func(t *testing.T) {
+		w, _, _ := newTestWatcher(t, t.TempDir(), []string{".puml"})
+		if err := w.fsw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-w.ctx.Done():
+		case <-time.After(2 * time.Second):
+			t.Error("the context is still live after the loop ended")
+		}
+	})
+	t.Run("keeps watching after a watch error", func(t *testing.T) {
+		dir := t.TempDir()
+		w, hub, _ := newTestWatcher(t, dir, []string{".puml"})
+		sub := hub.Subscribe()
+		defer hub.Unsubscribe(sub)
+		select {
+		case w.fsw.Errors <- errors.New("event queue overflowed"):
+		case <-time.After(2 * time.Second):
+			t.Fatal("the loop did not take the error")
+		}
+		writeRegistryFile(t, filepath.Join(dir, "a.puml"))
+		if _, ok := recv(t, sub, watcherEventWait{name: "tree", timeout: 2 * time.Second}); !ok {
+			t.Error("no tree event for a file created after the error")
+		}
+	})
 }
 
 func TestWatcher_Close(t *testing.T) {
@@ -425,6 +586,53 @@ func TestWatcher_Close(t *testing.T) {
 			t.Fatal("Close left recovery pending")
 		}
 		assertNoTreeEvent(t, sub)
+	})
+	t.Run("cancels the context and drops pending changes", func(t *testing.T) {
+		dir := t.TempDir()
+		writeRegistryFile(t, filepath.Join(dir, "a.puml"))
+		w := newIdleWatcher(t, dir, []string{".puml"})
+		w.debounce(fsnotify.Event{Name: filepath.Join(w.registry.sources[0].path, "a.puml"), Op: fsnotify.Write})
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if w.ctx.Err() == nil {
+			t.Error("the context is still live")
+		}
+		if got := pendingPaths(w); len(got) != 0 {
+			t.Errorf("pending changes remain: %v", got)
+		}
+		w.mu.Lock()
+		closed := w.closed
+		w.mu.Unlock()
+		if !closed {
+			t.Error("the watcher does not count as closed")
+		}
+	})
+	t.Run("waits for a registration in flight", func(t *testing.T) {
+		dir := t.TempDir()
+		w := newIdleWatcher(t, dir, []string{".puml"})
+		added := filepath.Join(w.registry.sources[0].path, "added")
+		writeRegistryFile(t, filepath.Join(added, "a.puml"))
+		entered, release := make(chan struct{}, 8), make(chan struct{})
+		w.addWatch = func(string) error { entered <- struct{}{}; <-release; return nil }
+		go func() { _, _ = w.registerPath(added) }()
+		<-entered
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			_ = w.Close()
+		}()
+		select {
+		case <-closed:
+			t.Error("Close returned while the registration was still running")
+		case <-time.After(200 * time.Millisecond):
+		}
+		close(release)
+		select {
+		case <-closed:
+		case <-time.After(2 * time.Second):
+			t.Error("Close did not return after the registration finished")
+		}
 	})
 }
 
@@ -919,6 +1127,84 @@ func TestWatcher_handleEvent(t *testing.T) {
 			t.Fatal("next successful write did not update the preview")
 		}
 	})
+	t.Run("debounces only what may have changed a diagram", func(t *testing.T) {
+		for _, tt := range []struct {
+			name string
+			file string
+			op   fsnotify.Op
+			want bool
+		}{
+			{"write of a diagram", "a.puml", fsnotify.Write, true},
+			{"rename of a diagram", "a.puml", fsnotify.Rename, true},
+			{"removal of a diagram", "a.puml", fsnotify.Remove, false},
+			{"write of another file", "x.txt", fsnotify.Write, false},
+			{"removal of another file", "x.txt", fsnotify.Remove, false},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				dir := t.TempDir()
+				writeRegistryFile(t, filepath.Join(dir, "a.puml"))
+				writeRegistryFile(t, filepath.Join(dir, "x.txt"))
+				w := newIdleWatcher(t, dir, []string{".puml"})
+				w.handleEvent(fsnotify.Event{Name: filepath.Join(w.registry.sources[0].path, tt.file), Op: tt.op})
+				if got := len(pendingPaths(w)) == 1; got != tt.want {
+					t.Errorf("debounced = %v, want %v", got, tt.want)
+				}
+			})
+		}
+	})
+	t.Run("does not debounce a directory that could not be watched", func(t *testing.T) {
+		captureLog(t)
+		dir := t.TempDir()
+		w := newIdleWatcher(t, dir, []string{".puml"})
+		added := filepath.Join(w.registry.sources[0].path, "added")
+		writeRegistryFile(t, filepath.Join(added, "a.puml"))
+		w.addWatch = func(string) error { return os.ErrPermission }
+		w.handleEvent(fsnotify.Event{Name: added, Op: fsnotify.Create})
+		if got := pendingPaths(w); len(got) != 0 {
+			t.Errorf("debounced %v", got)
+		}
+	})
+	t.Run("removal keeps the retries of unrelated paths", func(t *testing.T) {
+		w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+		root := w.registry.sources[0].path
+		w.retries[filepath.Join(root, "gone", "sub")] = watchRetry{delay: time.Second}
+		w.retries[filepath.Join(root, "kept")] = watchRetry{delay: time.Minute}
+		w.handleEvent(fsnotify.Event{Name: filepath.Join(root, "gone"), Op: fsnotify.Remove})
+		want := map[string]time.Duration{filepath.Join(root, "kept"): time.Minute}
+		if got := retryDelays(w); !reflect.DeepEqual(got, want) {
+			t.Errorf("retries = %v, want %v", got, want)
+		}
+	})
+	t.Run("emits tree when a listed diagram is replaced", func(t *testing.T) {
+		for _, tt := range []struct {
+			name     string
+			replaced bool
+		}{
+			{"by a new file", true},
+			{"by nothing", false},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				dir := t.TempDir()
+				writeRegistryFile(t, filepath.Join(dir, "a.puml"))
+				w := newIdleWatcher(t, dir, []string{".puml"})
+				path := filepath.Join(w.registry.sources[0].path, "a.puml")
+				if !tt.replaced {
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				sub := w.hub.Subscribe()
+				defer w.hub.Unsubscribe(sub)
+				w.handleEvent(fsnotify.Event{Name: path, Op: fsnotify.Remove | fsnotify.Create})
+				if got := nextEvent(t, sub); got != "tree" {
+					t.Errorf("first event = %q, want tree", got)
+				}
+				if got := len(w.registry.List()) == 1; got != tt.replaced {
+					t.Errorf("listed = %v, want %v", got, tt.replaced)
+				}
+			})
+		}
+	})
 }
 
 func newTestWatcherForFileEvent(t *testing.T, dir string) (*Watcher, chan Event) {
@@ -1131,5 +1417,245 @@ func TestWatcher_retryPaths(t *testing.T) {
 			t.Fatal("successful read recovery did not update the preview")
 		}
 		assertNoTreeEvent(t, sub)
+	})
+	t.Run("retries every due path", func(t *testing.T) {
+		captureLog(t)
+		w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+		root := w.registry.sources[0].path
+		first, second := filepath.Join(root, "first"), filepath.Join(root, "second")
+		writeRegistryFile(t, filepath.Join(first, "a.puml"))
+		writeRegistryFile(t, filepath.Join(second, "a.puml"))
+		w.addWatch = func(string) error { return os.ErrPermission }
+		w.retries[first] = watchRetry{delay: 100 * time.Millisecond}
+		w.retries[second] = watchRetry{delay: 100 * time.Millisecond}
+		w.retryPaths(time.Now())
+		want := map[string]time.Duration{first: 200 * time.Millisecond, second: 200 * time.Millisecond}
+		if got := retryDelays(w); !reflect.DeepEqual(got, want) {
+			t.Errorf("retries = %v, want %v", got, want)
+		}
+	})
+	t.Run("emits only tree for a recovered directory", func(t *testing.T) {
+		w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+		added := filepath.Join(w.registry.sources[0].path, "added")
+		writeRegistryFile(t, filepath.Join(added, "a.puml"))
+		w.retries[added] = watchRetry{delay: 100 * time.Millisecond}
+		sub := w.hub.Subscribe()
+		w.retryPaths(time.Now())
+		w.hub.Unsubscribe(sub)
+		var got []string
+		for ev := range sub {
+			got = append(got, ev.Name)
+		}
+		if want := []string{"tree"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("events = %v, want %v", got, want)
+		}
+	})
+}
+
+func TestWatcher_debounce(t *testing.T) {
+	t.Run("waits 100ms for further events", func(t *testing.T) {
+		if want := 100 * time.Millisecond; debounceInterval != want {
+			t.Errorf("debounceInterval = %v, want %v", debounceInterval, want)
+		}
+	})
+	t.Run("ignores events after Close", func(t *testing.T) {
+		dir := t.TempDir()
+		writeRegistryFile(t, filepath.Join(dir, "a.puml"))
+		w := newIdleWatcher(t, dir, []string{".puml"})
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		w.debounce(fsnotify.Event{Name: filepath.Join(w.registry.sources[0].path, "a.puml"), Op: fsnotify.Write})
+		if got := pendingPaths(w); len(got) != 0 {
+			t.Errorf("pending changes after Close: %v", got)
+		}
+	})
+	t.Run("rereads Markdown when any event in quick succession was a write", func(t *testing.T) {
+		for _, tt := range []struct {
+			name   string
+			first  fsnotify.Op
+			second fsnotify.Op
+		}{
+			{"write then create", fsnotify.Write, fsnotify.Create},
+			{"create then write", fsnotify.Create, fsnotify.Write},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "diagram.md")
+				if err := os.WriteFile(path, []byte("```puml\ntitle Before\nAlice -> Bob\n```\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				w := newIdleWatcher(t, path, []string{".md"})
+				path = w.registry.List()[0].Path
+				if err := os.WriteFile(path, []byte("```puml\ntitle After\nAlice -> Bob\n```\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				sub := w.hub.Subscribe()
+				defer w.hub.Unsubscribe(sub)
+				w.debounce(fsnotify.Event{Name: path, Op: tt.first})
+				w.debounce(fsnotify.Event{Name: path, Op: tt.second})
+				if first, second := nextEvent(t, sub), nextEvent(t, sub); first != "tree" || second != "changed" {
+					t.Errorf("events = %q, %q; want tree, changed", first, second)
+				}
+				if got := w.registry.List()[0].Diagrams[0].Title; got != "After" {
+					t.Errorf("title = %q, want After", got)
+				}
+				if got := pendingPaths(w); len(got) != 0 {
+					t.Errorf("pending changes remain: %v", got)
+				}
+			})
+		}
+	})
+	t.Run("a create alone does not reread Markdown", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "diagram.md")
+		if err := os.WriteFile(path, []byte("```puml\ntitle Before\nAlice -> Bob\n```\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w := newIdleWatcher(t, path, []string{".md"})
+		path = w.registry.List()[0].Path
+		if err := os.WriteFile(path, []byte("```puml\ntitle After\nAlice -> Bob\n```\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sub := w.hub.Subscribe()
+		defer w.hub.Unsubscribe(sub)
+		w.debounce(fsnotify.Event{Name: path, Op: fsnotify.Create})
+		if got := nextEvent(t, sub); got != "changed" {
+			t.Errorf("first event = %q, want changed", got)
+		}
+		if got := w.registry.List()[0].Diagrams[0].Title; got != "Before" {
+			t.Errorf("title = %q, want Before", got)
+		}
+	})
+	t.Run("a write of a PlantUML file leaves the Registry alone", func(t *testing.T) {
+		dir := t.TempDir()
+		writeRegistryFile(t, filepath.Join(dir, "a.puml"))
+		w := newIdleWatcher(t, dir, []string{".puml"})
+		w.registry.filesMu.Lock()
+		before := w.registry.revision
+		w.registry.filesMu.Unlock()
+		sub := w.hub.Subscribe()
+		defer w.hub.Unsubscribe(sub)
+		w.debounce(fsnotify.Event{Name: w.registry.List()[0].Path, Op: fsnotify.Write})
+		if got := nextEvent(t, sub); got != "changed" {
+			t.Errorf("first event = %q, want changed", got)
+		}
+		w.registry.filesMu.Lock()
+		after := w.registry.revision
+		w.registry.filesMu.Unlock()
+		if after != before {
+			t.Errorf("revision went from %d to %d", before, after)
+		}
+	})
+	t.Run("logs a Markdown file that cannot be read", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "diagram.md")
+		if err := os.WriteFile(path, []byte("```puml\nAlice -> Bob\n```\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w := newIdleWatcher(t, path, []string{".md"})
+		path = w.registry.List()[0].Path
+		w.registry.readFile = func(string) ([]byte, error) { return nil, os.ErrPermission }
+		var logged syncBuffer
+		out, flags := log.Writer(), log.Flags()
+		log.SetOutput(&logged)
+		log.SetFlags(0)
+		t.Cleanup(func() { log.SetOutput(out); log.SetFlags(flags) })
+		w.debounce(fsnotify.Event{Name: path, Op: fsnotify.Write})
+		for range 200 {
+			if logged.String() != "" {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		want := "failed to update watched path " + strconv.Quote(path) + ": "
+		if got := logged.String(); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, os.ErrPermission.Error()+"\n") {
+			t.Errorf("logged %q, want %q and the cause", got, want)
+		}
+	})
+}
+
+func TestWatcher_registerPath(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		got  time.Duration
+		want time.Duration
+	}{
+		{"retries after 100ms at first", watchRetryInterval, 100 * time.Millisecond},
+		{"retries after 5s at most", maxWatchRetryInterval, 5 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Errorf("interval = %v, want %v", tt.got, tt.want)
+			}
+		})
+	}
+	t.Run("reports a registration already in progress", func(t *testing.T) {
+		w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+		path := filepath.Join(w.registry.sources[0].path, "added")
+		w.mu.Lock()
+		w.running[path] = true
+		w.mu.Unlock()
+		changed, err := w.registerPath(path)
+		if changed || !errors.Is(err, errWatchRegistrationInProgress) {
+			t.Errorf("registerPath = %v, %v; want false, %v", changed, err, errWatchRegistrationInProgress)
+		}
+		if want := "watch registration already in progress"; errWatchRegistrationInProgress.Error() != want {
+			t.Errorf("error text = %q, want %q", errWatchRegistrationInProgress, want)
+		}
+	})
+	t.Run("refuses after Close without leaving work behind", func(t *testing.T) {
+		w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		changed, err := w.registerPath(w.registry.sources[0].path)
+		if changed || !errors.Is(err, fsnotify.ErrClosed) {
+			t.Errorf("registerPath = %v, %v; want false, %v", changed, err, fsnotify.ErrClosed)
+		}
+		w.mu.Lock()
+		running := len(w.running)
+		w.mu.Unlock()
+		if running != 0 {
+			t.Errorf("%d registrations count as running", running)
+		}
+		_ = w.Close()
+	})
+	t.Run("schedules a retry and logs the failure", func(t *testing.T) {
+		logged := captureLog(t)
+		w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+		added := filepath.Join(w.registry.sources[0].path, "added")
+		writeRegistryFile(t, filepath.Join(added, "a.puml"))
+		w.addWatch = func(string) error { return os.ErrPermission }
+		changed, err := w.registerPath(added)
+		if changed || !errors.Is(err, os.ErrPermission) {
+			t.Errorf("registerPath = %v, %v; want false, %v", changed, err, os.ErrPermission)
+		}
+		if got, want := retryDelays(w), map[string]time.Duration{added: 100 * time.Millisecond}; !reflect.DeepEqual(got, want) {
+			t.Errorf("retries = %v, want %v", got, want)
+		}
+		want := "failed to register watched path " + strconv.Quote(added) + ": "
+		if got := logged.String(); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, os.ErrPermission.Error()+"; retry in 100ms\n") {
+			t.Errorf("logged %q, want %q, the cause and the delay", got, want)
+		}
+	})
+	t.Run("schedules no retry once the watcher stops", func(t *testing.T) {
+		stops := map[string]func(*Watcher){"canceled": func(w *Watcher) { w.cancel() }, "closed": func(w *Watcher) { w.mu.Lock(); w.closed = true; w.mu.Unlock() }}
+		for name, stop := range stops {
+			t.Run(name, func(t *testing.T) {
+				logged := captureLog(t)
+				w := newIdleWatcher(t, t.TempDir(), []string{".puml"})
+				added := filepath.Join(w.registry.sources[0].path, "added")
+				writeRegistryFile(t, filepath.Join(added, "a.puml"))
+				w.addWatch = func(string) error { stop(w); return os.ErrPermission }
+				changed, err := w.registerPath(added)
+				if changed || err == nil {
+					t.Errorf("registerPath = %v, %v; want false and an error", changed, err)
+				}
+				if got := retryDelays(w); len(got) != 0 {
+					t.Errorf("retries = %v, want none", got)
+				}
+				if logged.Len() != 0 {
+					t.Errorf("logged %q", logged.String())
+				}
+			})
+		}
 	})
 }
