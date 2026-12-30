@@ -1,5 +1,6 @@
 APP      := pumlv
 FRONTEND := internal/frontend
+GOLANGCI_LINT := bin/golangci-lint-custom
 
 default: test
 
@@ -43,8 +44,11 @@ lint: lint-frontend lint-backend
 lint-frontend: fmt-check-frontend
 	cd $(FRONTEND) && pnpm lint
 
-lint-backend: fmt-check-backend
-	golangci-lint run --timeout=5m
+lint-backend: fmt-check-backend $(GOLANGCI_LINT)
+	$(GOLANGCI_LINT) run --timeout=5m
+
+$(GOLANGCI_LINT): .custom-gcl.yml .golangci-lint-version
+	golangci-lint custom
 
 fmt: fmt-frontend fmt-backend
 
@@ -80,6 +84,7 @@ clean:
 	rm -rf internal/static/dist
 	rm -rf images
 	rm -rf dist
+	rm -rf bin
 
 .PHONY: default ci generate frontend-assets build dev \
 	test test-frontend test-frontend-unit test-frontend-integration test-backend \

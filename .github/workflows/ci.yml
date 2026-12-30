@@ -14,6 +14,7 @@ on:
       - 'go.sum'
       - 'Makefile'
       - '.golangci.yml'
+      - '.custom-gcl.yml'
       - '.golangci-lint-version'
       - '.octocov.yml'
       - '.github/workflows/**'
@@ -30,6 +31,7 @@ on:
       - 'go.sum'
       - 'Makefile'
       - '.golangci.yml'
+      - '.custom-gcl.yml'
       - '.golangci-lint-version'
       - '.octocov.yml'
       - '.github/workflows/**'
@@ -200,6 +202,57 @@ jobs:
             internal/frontend/test-results/
           retention-days: 7
 
+  mutation:
+    name: Mutation test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # 生き残ったミュータントを PR にコメントする。
+      pull-requests: write
+      issues: write
+    env:
+      # v0.3.0 は --changed-lines を持たないため、main のコミットに固定する。
+      GOMU_VERSION: 3b380b86f124fd6a5ec48038701b64cf19361a14
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: $/.github/actions/setup-frontend
+
+      - name: Generate (frontend build for //go:embed)
+        run: make frontend-assets
+
+      - name: Install gomu
+        run: go install "github.com/sivchari/gomu/cmd/gomu@$GOMU_VERSION"
+
+      - name: Fetch the base
+        run: git fetch --depth=1 origin "$BASE_SHA"
+
+      # テストを持つパッケージだけを対象にする。しきい値は base から変更した行の
+      # ミュータントに対して効く。
+      - name: gomu
+        run: gomu run ./cmd/... ./internal/... --ci-mode --changed-lines --base-sha "$BASE_SHA" --threshold 75
+        env:
+          CI_MODE: true
+          GITHUB_PR_NUMBER: ${{ github.event.number }}
+          # GITHUB_TOKEN ではなくこちらで渡す。gomu が実行するテストに token を見せないため。
+          GOMU_GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Survivors
+        # ミュータントが 1 つも選ばれなかった run は結果を保存しない。
+        if: ${{ !cancelled() && hashFiles('.gomu/results.json') != '' }}
+        run: |
+          {
+            echo '```'
+            gomu survivors ./cmd/... ./internal/...
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # ルールセットの required check はこの job だけを指定する。
   # 個別 job を指定すると、matrix 名の変更などで merge できなくなるため。
   ci-gate:
@@ -211,6 +264,7 @@ jobs:
       - frontend
       - e2e
       - e2e-windows
+      - mutation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

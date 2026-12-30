@@ -12,7 +12,6 @@ import (
 	"github.com/k1LoW/donegroup"
 )
 
-// Options configures a Server.
 type Options struct {
 	Paths []string
 	Host  string
@@ -20,7 +19,6 @@ type Options struct {
 	Exts  []string
 }
 
-// Server is the running pumlv HTTP service.
 type Server struct {
 	opts     Options
 	registry *Registry
@@ -30,7 +28,6 @@ type Server struct {
 	httpd    *http.Server
 }
 
-// New constructs the server, but does not start listening yet.
 func New(ctx context.Context, opts Options) (*Server, error) {
 	if opts.Host == "" {
 		opts.Host = "127.0.0.1"
@@ -54,8 +51,6 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	return s, nil
 }
 
-// Start binds the listener and launches the HTTP server and watcher under donegroup.
-// It returns the resolved listening address (useful when port=0).
 func (s *Server) Start(ctx context.Context) (string, error) {
 	addr := fmt.Sprintf("%s:%d", s.opts.Host, s.opts.Port)
 	ln, err := net.Listen("tcp", addr)

@@ -46,8 +46,6 @@ func (s *Server) handleRender(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, srcErr.Error(), srcErr.status)
 		return
 	}
-	// The diagram can include the files below its source root: the watched
-	// folder, or the folder of a file that was named on its own.
 	svg, err := s.renderer.Render(r.Context(), Diagram{Source: string(data), Root: entry.Source, Dir: filepath.Dir(entry.Path)})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -65,8 +63,6 @@ type sourceError struct {
 
 func (e *sourceError) Error() string { return e.message }
 
-// readSource returns the PlantUML source that the path and line parameters
-// select, and the entry of its file. Only files in the registry can be read.
 func (s *Server) readSource(query url.Values) ([]byte, FileEntry, *sourceError) {
 	p := query.Get("path")
 	if p == "" {
@@ -81,7 +77,6 @@ func (s *Server) readSource(query url.Values) ([]byte, FileEntry, *sourceError) 
 		return nil, FileEntry{}, &sourceError{http.StatusForbidden, "file not allowed"}
 	}
 	if !fileformat.IsMarkdown(entry.Path) {
-		// Read the path that the registry holds, not the one from the request.
 		data, err := os.ReadFile(entry.Path)
 		if err != nil {
 			return nil, FileEntry{}, &sourceError{http.StatusNotFound, err.Error()}
@@ -122,7 +117,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	client := s.hub.Subscribe()
 	defer s.hub.Unsubscribe(client)
 
-	// Initial hello so the client can flag the connection as open.
 	if _, err := fmt.Fprintf(w, "event: hello\ndata: {}\n\n"); err != nil {
 		return
 	}
@@ -164,10 +158,6 @@ func (s *Server) handleStatic() http.Handler {
 				fileServer.ServeHTTP(w, r)
 				return
 			}
-			// Asset-like requests (anything with an extension) must 404
-			// instead of falling through to the SPA's index.html — otherwise
-			// the browser would parse HTML as JS / SVG / image and produce
-			// confusing failures downstream.
 			if filepath.Ext(path) != "" {
 				http.NotFound(w, r)
 				return
