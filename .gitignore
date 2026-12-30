@@ -39,6 +39,8 @@ go.work.sum
 /internal/frontend/test-results/
 /internal/frontend/playwright-report/
 /internal/frontend/.playwright/
+/.gomu/
+/mutation-report.*
 
 # Claude Code agent worktrees
 /.claude/worktrees/
