@@ -48,4 +48,31 @@ func TestHub_Close(t *testing.T) {
 	if _, ok := <-ch2; ok {
 		t.Error("expected post-close subscribe to be a closed channel")
 	}
+
+	t.Run("later broadcasts and unsubscribes are harmless", func(t *testing.T) {
+		h := NewHub()
+		ch := h.Subscribe()
+		h.Close()
+		h.Broadcast(Event{Name: "changed"})
+		h.Unsubscribe(ch)
+		h.Close()
+	})
+}
+
+func TestHub_Subscribe(t *testing.T) {
+	t.Run("keeps 16 events for a slow subscriber", func(t *testing.T) {
+		h := NewHub()
+		ch := h.Subscribe()
+		for range 17 {
+			h.Broadcast(Event{Name: "changed"})
+		}
+		h.Close()
+		var kept int
+		for range ch {
+			kept++
+		}
+		if kept != 16 {
+			t.Errorf("kept %d events, want 16", kept)
+		}
+	})
 }
