@@ -32,7 +32,7 @@ archives:
       - pumlv
     name_template: 'pumlv_v{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     formats:
-      - tar.gz
+      - tar.xz
     format_overrides:
       - goos: windows
         formats:
