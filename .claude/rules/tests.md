@@ -16,7 +16,7 @@ Prefer `it.each` (vitest) / `t.Run` over a table (Go) when **3 or more cases sha
 - The body would need branching (`if` / `switch` / ternary on a `kind` field) inside the loop to dispatch over case-specific behavior. That trades duplication for control-flow complexity.
 - Cases differ in shape (different setup, different assertions, different mocks). Keep them as separate `it()` / `t.Run` blocks.
 
-**When cases differ by *action* in vitest, pass function references in the table** rather than stringly-typed identifiers. The body then stays a flat `for (const fn of actions) act(() => fn())` — no `if`, no `switch`. In Go, `nofuncdata` forbids functions in a table: describe the action with values, such as how many times to run it.
+**When cases differ by *action*, pass function references in the table** rather than stringly-typed identifiers. The body then stays a flat `for (const fn of actions) act(() => fn())` — no `if`, no `switch`.
 
 **When cases differ in arity** (some have 0 actions, some have 1, some have 2), express the variation as a list length in the table, not as separate fields with `undefined`s.
 

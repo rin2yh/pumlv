@@ -10,7 +10,6 @@ linters:
     - ineffassign
     - mimicmock
     - nocomment
-    - nofuncdata
     - onelinetestdata
     - onetest
     - revive
@@ -34,8 +33,6 @@ linters:
       mimicmock:
         type: module
       nocomment:
-        type: module
-      nofuncdata:
         type: module
       onelinetestdata:
         type: module
