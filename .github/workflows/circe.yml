@@ -32,7 +32,7 @@ jobs:
         with:
           version: v0.76.2
           cache: false
-      - uses: rin2yh/circe/setup@v0.1.1
+      - uses: rin2yh/circe/setup@v0.1.2
       - name: Compare release SBOMs
         id: circe
         run: bash .github/scripts/circe-sbom.sh
