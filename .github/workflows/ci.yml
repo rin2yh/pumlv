@@ -124,13 +124,9 @@ jobs:
         run: make test-frontend-integration
 
   e2e:
-    name: E2E (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: E2E (Ubuntu)
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v7.0.1
 

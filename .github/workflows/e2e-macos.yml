@@ -1,0 +1,63 @@
+name: E2E macOS
+
+# macOS の runner は確保できないことがあるため、PR の必須チェック（CI gate）に含めず、
+# main への push 後に実行する。
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'version/**'
+      - 'examples/**'
+      - 'main.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'Makefile'
+      - '.github/workflows/e2e-macos.yml'
+      - '.github/workflows/actions.lock'
+      - '.github/actions/setup-frontend/**'
+      - '.github/actions/setup-playwright/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: E2E (macOS)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: $/.github/actions/setup-frontend
+
+      - name: Build
+        run: make build
+
+      - uses: $/.github/actions/setup-playwright
+        with:
+          browsers: chromium chromium-headless-shell
+
+      - name: E2E tests
+        run: make e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            internal/frontend/playwright-report/
+            internal/frontend/test-results/
+          retention-days: 7
